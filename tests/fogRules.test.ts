@@ -86,6 +86,23 @@ describe("far from any airport", () => {
   });
 });
 
+describe("evidence for the picture", () => {
+  const evidence = (input: FogInput, change: Partial<FogInput> = {}) => assessFog({ ...input, ...change }).evidence;
+  it("uses the lowest reading that counted", () => {
+    expect(evidence(evening, { sameHourLastNightM: 800 })).toEqual({ from: "lastNight", visibilityM: 800 });
+    expect(evidence(evening, { sameHourLastNightM: 800, forecastVisibilityM: 150 })).toEqual({ from: "forecast", visibilityM: 150 });
+    expect(evidence(recheck, { latestReading: { visibilityM: 100, observedAt: "2026-12-19T21:00:00Z" } })).toEqual({ from: "now", visibilityM: 100 });
+  });
+  it("shows the live reading when nothing is foggy", () => {
+    expect(evidence(recheck, { sameHourLastNightM: 1500 })).toEqual({ from: "now", visibilityM: 3000 });
+    expect(evidence(evening)).toEqual({ from: "lastNight", visibilityM: 3000 });
+  });
+  it("has none when only the air is damp, or we can't tell", () => {
+    expect(evidence(evening, { forecastHumidityPct: 99 })).toBeNull();
+    expect(evidence(evening, { stationDistanceKm: 80 })).toBeNull();
+  });
+});
+
 describe("India time", () => {
   it("handles the half hour and the date change", () => {
     expect(istClock("2026-12-19T23:30:00Z")).toBe("5 am");
@@ -93,6 +110,6 @@ describe("India time", () => {
     expect(istDay("2026-12-19T23:30:00Z")).toContain("20");
   });
   it("formats visibility", () => {
-    expect([0, 97, 998, 1800].map(formatVisibility)).toEqual(["almost zero visibility", "100 m", "1 km", "1.8 km"]);
+    expect([0, 97, 998, 1800].map(formatVisibility)).toEqual(["under 50 m", "100 m", "1 km", "1.8 km"]);
   });
 });

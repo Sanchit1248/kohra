@@ -1,4 +1,4 @@
-import type { Level } from "./types";
+import type { Evidence, Level } from "./types";
 import { hoursBetween, istClock } from "./time";
 
 /** Airport readings arrive in miles; 1010 m keeps a rounded "1 km" reading on the foggy side. */
@@ -26,16 +26,20 @@ export interface FogInput {
   forecastHumidityPct: number | null;
 }
 
-export interface FogResult {
+interface Rating {
   level: Level;
   reasons: string[];
+}
+
+export interface FogResult extends Rating {
+  evidence: Evidence | null;
 }
 
 const below = (value: number | null, limit: number) => (value === null ? null : value <= limit);
 
 /** "100 m", "1.8 km". */
 export function formatVisibility(metres: number): string {
-  if (metres < 50) return "almost zero visibility";
+  if (metres < 50) return "under 50 m";
   if (metres < 950) return `${Math.round(metres / 50) * 50} m`;
   return `${(metres / 1000).toFixed(1).replace(/\.0$/, "")} km`;
 }
@@ -45,9 +49,42 @@ export function formatVisibility(metres: number): string {
  * The evidence is in the README; run `npm run score` to repeat it.
  */
 export function assessFog(input: FogInput): FogResult {
+  const rating = rate(input);
+  return { ...rating, evidence: evidenceFor(input, rating.level) };
+}
+
+const isNear = (input: FogInput) => input.stationDistanceKm !== null && input.stationDistanceKm <= NEAR_STATION_KM;
+
+function isFresh(input: FogInput): boolean {
+  if (!input.latestReading) return false;
+  const ageMin = hoursBetween(input.latestReading.observedAt, input.now) * 60;
+  return ageMin >= 0 && ageMin <= READING_MAX_AGE_MIN;
+}
+
+/** The lowest visibility among the readings that counted towards the rating. */
+function evidenceFor(input: FogInput, level: Level): Evidence | null {
+  if (level === "NOT_SURE") return null;
+  const lead = hoursBetween(input.now, input.arriveAt);
+  const found: Evidence[] = [];
+  const add = (from: Evidence["from"], visibilityM: number | null | undefined) => {
+    if (visibilityM !== null && visibilityM !== undefined) found.push({ from, visibilityM });
+  };
+  if (isNear(input) && isFresh(input) && lead <= FOGGY_NOW_WINDOW_H) add("now", input.latestReading?.visibilityM);
+  if (isNear(input)) add("lastNight", input.sameHourLastNightM);
+  add("forecast", input.forecastVisibilityM);
+
+  const foggy = found.filter((e) => e.visibilityM <= (e.from === "forecast" ? FOG_FORECAST_M : FOG_READING_M));
+  if (level !== "NO_SIGNS" && foggy.length === 0) return null;
+  const live = found.find((e) => e.from === "now");
+  if (level === "NO_SIGNS" && live && lead <= LIVE_WINDOW_H) return live;
+  const pool = foggy.length > 0 ? foggy : found;
+  return pool.reduce<Evidence | null>((a, b) => (!a || b.visibilityM < a.visibilityM ? b : a), null);
+}
+
+function rate(input: FogInput): Rating {
   const { now, arriveAt, latestReading } = input;
   const city = input.stationCity ?? "The nearest";
-  const near = input.stationDistanceKm !== null && input.stationDistanceKm <= NEAR_STATION_KM;
+  const near = isNear(input);
 
   const forecastFog = below(input.forecastVisibilityM, FOG_FORECAST_M);
   const humid = input.forecastHumidityPct === null ? null : input.forecastHumidityPct >= HUMID_PCT;
@@ -66,8 +103,7 @@ export function assessFog(input: FogInput): FogResult {
     return { level: "NOT_SURE", reasons: [noStationReason(input, forecastFog === null || humid === null)] };
   }
 
-  const ageMin = latestReading ? hoursBetween(latestReading.observedAt, now) * 60 : Infinity;
-  const fresh = ageMin >= 0 && ageMin <= READING_MAX_AGE_MIN;
+  const fresh = isFresh(input);
   const leadHours = hoursBetween(now, arriveAt);
 
   if (latestReading && fresh && leadHours <= LIVE_WINDOW_H) {

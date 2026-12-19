@@ -4,6 +4,12 @@ import { istClock } from "../shared/time";
 import type { ReplayNight } from "../shared/types";
 import { Result } from "./Result";
 
+const PLACES = [
+  { name: "Delhi", lat: 28.614, lon: 77.209 },
+  { name: "Agra", lat: 27.18, lon: 77.96 },
+  { name: "Lucknow", lat: 26.847, lon: 80.946 },
+];
+
 const longDay = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
 
 const fogBand = (metres: number | null) =>
@@ -29,10 +35,10 @@ export function Replay() {
   return (
     <>
       <div className="page-intro">
-        <h1>What we'd have told you last winter</h1>
+        <h1>Delhi to Lucknow, on two real foggy nights</h1>
         <p>
-          This is a replay, not live. It runs today's rules on two real nights we picked, using only what was known at each check: airport
-          readings up to that moment, and the forecast from a day before.
+          A replay from last winter, not live. Each check uses only what was known at that moment: airport readings so far, and the forecast
+          from a day before.
         </p>
         <div className="choices" role="group" aria-label="Choose a night">
           {nights.map((n, i) => (
@@ -59,7 +65,7 @@ export function Replay() {
         </div>
       </div>
 
-      <Result key={shown.asOf} plan={shown.plan} from="Delhi" to="Lucknow">
+      <Result key={shown.asOf} plan={shown.plan} places={PLACES}>
         <p className="replay-tag">Replay of {longDay.format(new Date(current.departAt))}</p>
       </Result>
 

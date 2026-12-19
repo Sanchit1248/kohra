@@ -4,7 +4,7 @@ import type { Level, RiskSummary } from "../shared/types";
 export const LEVELS: Record<Level, { label: string; color: string; km: keyof RiskSummary }> = {
   HIGH: { label: "Fog likely", color: "#b3202a", km: "highKm" },
   POSSIBLE: { label: "Fog possible", color: "#d98300", km: "possibleKm" },
-  NOT_SURE: { label: "Not sure", color: "#6f7b83", km: "notSureKm" },
+  NOT_SURE: { label: "Not sure", color: "#7f8b93", km: "notSureKm" },
   NO_SIGNS: { label: "No fog signs", color: "#2b6ca3", km: "noSignsKm" },
 };
 

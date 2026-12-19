@@ -6,6 +6,12 @@ export interface Place {
   lon: number;
 }
 
+/** The actual number behind a rating, used to draw the view. Null when nothing gives a distance. */
+export interface Evidence {
+  visibilityM: number;
+  from: "now" | "lastNight" | "forecast";
+}
+
 /** Longitude first, like GeoJSON. */
 export type LonLat = [number, number];
 
@@ -52,6 +58,7 @@ export interface Stretch {
   arriveAt: string;
   level: Level;
   reasons: string[];
+  evidence: Evidence | null;
   nearestStation: { id: string; city: string; distanceKm: number } | null;
 }
 

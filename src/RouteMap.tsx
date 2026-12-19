@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, Popup, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
-import { cumulativeKm, sliceByKm } from "../shared/geo";
-import { istClock } from "../shared/time";
+import { cumulativeKm, pointAtKm, sliceByKm } from "../shared/geo";
 import type { LonLat, Stretch } from "../shared/types";
 import { LEVELS } from "./levels";
 
@@ -14,6 +13,9 @@ const STYLE = "https://tiles.openfreemap.org/styles/positron";
 interface Props {
   geometry: LonLat[];
   stretches: Stretch[];
+  /** Where the car is, from 0 (start) to 1 (destination). */
+  share: number;
+  onPick(stretch: Stretch): void;
 }
 
 function toFeatures(geometry: LonLat[], stretches: Stretch[]): FeatureCollection {
@@ -30,13 +32,20 @@ function toFeatures(geometry: LonLat[], stretches: Stretch[]): FeatureCollection
   };
 }
 
-export function RouteMap({ geometry, stretches }: Props) {
+export function RouteMap({ geometry, stretches, share, onPick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const latest = useRef(stretches);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   latest.current = stretches;
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const car = useRef<Marker | null>(null);
+  const line = useMemo(() => cumulativeKm(geometry), [geometry]);
+  const here = pointAtKm(geometry, line, share * line[line.length - 1]!);
+  const spot = useRef(here);
+  spot.current = here;
 
   useEffect(() => {
     let instance: MapLibre;
@@ -77,14 +86,7 @@ export function RouteMap({ geometry, stretches }: Props) {
       });
       instance.on("click", "edge", (event) => {
         const stretch = latest.current[Number(event.features?.[0]?.properties.index)];
-        if (!stretch) return;
-        const content = document.createElement("div");
-        const title = document.createElement("strong");
-        title.textContent = `${LEVELS[stretch.level].label}, around ${istClock(stretch.arriveAt)}`;
-        const reason = document.createElement("p");
-        reason.textContent = stretch.reasons[0] ?? "";
-        content.append(title, reason);
-        new Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(event.lngLat).setDOMContent(content).addTo(instance);
+        if (stretch) pick.current(stretch);
       });
       instance.on("mouseenter", "edge", () => {
         instance.getCanvas().style.cursor = "pointer";
@@ -116,8 +118,19 @@ export function RouteMap({ geometry, stretches }: Props) {
       dot.className = "map-end";
       return new Marker({ element: dot }).setLngLat(p).addTo(instance);
     });
-    return () => ends.forEach((m) => m.remove());
+    const marker = document.createElement("div");
+    marker.className = "map-car";
+    car.current = new Marker({ element: marker, anchor: "bottom" }).setLngLat(spot.current).addTo(instance);
+    return () => {
+      ends.forEach((m) => m.remove());
+      car.current?.remove();
+      car.current = null;
+    };
   }, [ready, geometry]);
+
+  useEffect(() => {
+    car.current?.setLngLat([here[0], here[1]]);
+  }, [here[0], here[1]]);
 
   return (
     <div className="map">

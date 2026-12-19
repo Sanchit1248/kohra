@@ -1,7 +1,9 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { NEAR_STATION_KM } from "../shared/fogRules";
-import { istClock, istDay } from "../shared/time";
-import type { DepartureOption, Stretch, TripPlan } from "../shared/types";
+import { cumulativeKm, distanceKm } from "../shared/geo";
+import { addMs, istClock, istDay } from "../shared/time";
+import type { DepartureOption, LonLat, Place, RiskSummary, Stretch, TripPlan } from "../shared/types";
+import { Drive } from "./Drive";
 import { LEVEL_ORDER, LEVELS } from "./levels";
 
 // The map library is large, so the answer shows before it loads.
@@ -9,48 +11,58 @@ const RouteMap = lazy(() => import("./RouteMap").then((m) => ({ default: m.Route
 
 interface Props {
   plan: TripPlan;
-  from: string;
-  to: string;
+  /** Start, any stops, and destination. */
+  places: Place[];
   children?: ReactNode;
 }
 
-/** One road, seven departure times. Used for live trips and for the replay. */
-export function Result({ plan, from, to, children }: Props) {
+/** One road, seven leaving times. Used for live trips and for the replay. */
+export function Result({ plan, places, children }: Props) {
+  const total = plan.distanceKm;
   const [picked, setPicked] = useState(0);
+  // Open at the worst part, since that's what people came to see.
+  const [km, setKm] = useState(() => worstSpot(plan.stretches));
   const option = plan.options[picked] ?? plan.options[0]!;
   const suggested = plan.suggestion ? plan.options.findIndex((o) => o.departAt === plan.suggestion!.departAt) : -1;
+  const better = suggested > 0 && picked !== suggested ? plan.options[suggested]! : null;
+  const stops = useMemo(() => placeStops(plan.geometry, total, places), [plan.geometry, total, places]);
+  const at = addMs(option.departAt, (km / total) * plan.durationMin * 60_000);
+  const here = option.stretches.find((s) => km <= s.toKm) ?? option.stretches[option.stretches.length - 1]!;
+  const goTo = useCallback((s: Stretch) => setKm((s.fromKm + s.toKm) / 2), []);
 
   return (
     <section className="result">
-      <div className="answer" aria-live="polite">
-        <h2>{headline(option)}</h2>
-        <p>{advice(plan, picked, suggested)}</p>
-        {suggested > 0 && picked !== suggested && (
-          <button className="secondary" onClick={() => setPicked(suggested)}>
-            Show leaving at {istClock(plan.options[suggested]!.departAt)}
+      <div className="answer">
+        <div aria-live="polite">
+          <h2>{verdict(option, better, picked === suggested)}</h2>
+          <p>{detail(option.summary, total)}</p>
+        </div>
+        {better && (
+          <button className="primary" onClick={() => setPicked(suggested)}>
+            See {istClock(better.departAt)}
           </button>
         )}
         {children}
       </div>
 
+      <Drive stretches={option.stretches} total={total} km={km} at={at} stops={stops} onMove={setKm} />
+
       <div className="stones-wrap">
-        <h3>If you leave at…</h3>
-        <div className="stones" role="group" aria-label="Compare departure times">
-          {plan.options.map((o, i) => (
-            <Milestone key={o.departAt} option={o} total={plan.distanceKm} selected={i === picked} onSelect={() => setPicked(i)} />
-          ))}
+        <div className="stones-head">
+          <h3>Try another leaving time</h3>
+          <p>Each stone shows how many km have a fog warning.</p>
         </div>
+        <Stones options={plan.options} total={total} picked={picked} suggested={suggested} onPick={setPicked} />
+        <Key />
       </div>
 
       <Suspense fallback={<div className="map" />}>
-        <RouteMap geometry={plan.geometry} stretches={option.stretches} />
+        <RouteMap geometry={plan.geometry} stretches={option.stretches} share={km / total} onPick={goTo} />
       </Suspense>
 
       <div className="road-wrap">
-        <h3>
-          {from} to {to}, {plan.distanceKm} km
-        </h3>
-        <RoadList stretches={option.stretches} />
+        <h3>Along the road</h3>
+        <RoadList stretches={option.stretches} here={here.index} onPick={goTo} />
         <p className="fine">
           {plan.dataUpdatedAt
             ? `Newest airport reading: ${istClock(plan.dataUpdatedAt)}, ${istDay(plan.dataUpdatedAt)}. `
@@ -62,51 +74,92 @@ export function Result({ plan, from, to, children }: Props) {
   );
 }
 
-function headline({ summary, departAt }: DepartureOption): string {
-  const at = istClock(departAt);
-  if (summary.highKm > 0) return `Leave at ${at} and fog is likely on ${summary.highKm}\u00a0km of this road`;
-  if (summary.possibleKm > 0) return `Leave at ${at} and fog is possible on ${summary.possibleKm}\u00a0km of this road`;
-  if (summary.noSignsKm === 0) return `We can't tell if this road will be foggy at ${at}`;
-  return `No fog signs at ${at} where we have readings`;
+function worstSpot(stretches: Stretch[]): number {
+  const likely = stretches.filter((s) => s.level === "HIGH");
+  const warned = likely.length > 0 ? likely : stretches.filter((s) => s.level === "POSSIBLE");
+  if (warned.length === 0) return 0;
+  const metres = (s: Stretch) => s.evidence?.visibilityM ?? Infinity;
+  const worst = warned.reduce((a, b) => (metres(b) < metres(a) ? b : a));
+  return (worst.fromKm + worst.toKm) / 2;
 }
 
-function advice(plan: TripPlan, picked: number, suggested: number): string {
-  const { highKm, possibleKm, notSureKm } = plan.options[picked]!.summary;
-  const blind = notSureKm > 0 ? ` We can't tell for ${notSureKm} km, where no airport is close enough.` : "";
-  if (suggested > 0 && picked !== suggested) {
-    const better = plan.options[suggested]!;
-    const { summary } = better;
-    const warned =
-      summary.highKm > 0
-        ? `fog likely on ${summary.highKm} km`
-        : summary.possibleKm > 0
-          ? `fog possible on ${summary.possibleKm} km`
-          : "none where we have readings";
-    const unsure = summary.notSureKm > 0 ? `. We still can't tell for ${summary.notSureKm} km` : "";
-    return `Leaving at ${istClock(better.departAt)} has fewer fog warnings: ${warned}${unsure}.`;
-  }
-  if (suggested > 0) return `This has the fewest fog warnings of the seven times we compared.${blind} Check again before you leave.`;
-  if (highKm + possibleKm > 0) return `None of the next six hours has fewer fog warnings than your chosen time.${blind}`;
-  return `Fog can still form.${blind} Check again before you leave.`;
+/** How far along the road each place is. */
+function placeStops(geometry: LonLat[], total: number, places: Place[]) {
+  const line = cumulativeKm(geometry);
+  const length = line[line.length - 1]! || 1;
+  return places.map((place, i) => {
+    if (i === 0) return { name: place.name, km: 0 };
+    if (i === places.length - 1) return { name: place.name, km: total };
+    let nearest = 0;
+    let best = Infinity;
+    geometry.forEach((p, j) => {
+      const away = distanceKm(p, [place.lon, place.lat]);
+      if (away < best) [best, nearest] = [away, j];
+    });
+    return { name: place.name, km: (line[nearest]! / length) * total };
+  });
 }
 
-function Milestone(props: { option: DepartureOption; total: number; selected: boolean; onSelect(): void }) {
-  const { option, total, selected, onSelect } = props;
-  const { highKm, possibleKm } = option.summary;
-  const [km, text] = highKm > 0 ? [highKm, "km likely"] : possibleKm > 0 ? [possibleKm, "km possible"] : ["None", "no warnings"];
+/** Keeps "5 am" on one line. */
+const clock = (iso: string) => istClock(iso).replace(" ", "\u00a0");
+
+function verdict({ summary, departAt }: DepartureOption, better: DepartureOption | null, isBest: boolean): string {
+  const at = clock(departAt);
+  const then = better ? ` ${clock(better.departAt)} has fewer warnings.` : "";
+  if (isBest) return `${at} has the fewest fog warnings.`;
+  if (summary.highKm > 0) return `Fog is likely if you leave at ${at}.${then}`;
+  if (summary.possibleKm > 0) return `Fog is possible if you leave at ${at}.${then}`;
+  if (summary.noSignsKm === 0) return `We can't tell if there'll be fog at ${at}.`;
+  return `No fog signs at ${at}, where we can check.`;
+}
+
+function detail({ highKm, possibleKm, notSureKm }: RiskSummary, total: number): string {
+  const warned = [highKm > 0 && `likely on ${highKm} km`, possibleKm > 0 && `possible on ${possibleKm} km`].filter(Boolean).join(" and ");
+  const first = warned ? `Of ${total} km, fog is ${warned}.` : "Fog can still form, so check again before you leave.";
+  return notSureKm > 0 ? `${first} We can't tell for ${notSureKm} km.` : first;
+}
+
+interface StonesProps {
+  options: DepartureOption[];
+  total: number;
+  picked: number;
+  suggested: number;
+  onPick(index: number): void;
+}
+
+const Stones = memo(function Stones({ options, total, picked, suggested, onPick }: StonesProps) {
   return (
-    <button className="stone" aria-pressed={selected} onClick={onSelect}>
-      <span className="stone-cap">{istClock(option.departAt)}</span>
-      <span className="stone-body">
-        <span className="stone-km">{km}</span>
-        <span className="stone-text">{text}</span>
-        <span className="stone-bar" aria-hidden="true">
-          {LEVEL_ORDER.map((level) => (
-            <i key={level} data-level={level} style={{ width: `${(100 * option.summary[LEVELS[level].km]) / total}%` }} />
-          ))}
-        </span>
-      </span>
-    </button>
+    <div className="stones" role="group" aria-label="Leaving times">
+      {options.map(({ departAt, summary }, i) => (
+        <button key={departAt} className="stone" aria-pressed={i === picked} onClick={() => onPick(i)}>
+          {i === suggested && <span className="stone-best">Fewest</span>}
+          <span className="stone-cap">{istClock(departAt)}</span>
+          <span className="stone-body">
+            <span className="stone-km">{summary.highKm + summary.possibleKm}</span>
+            <span className="stone-text">km</span>
+            <span className="stone-bar" aria-hidden="true">
+              {LEVEL_ORDER.map((level) => (
+                <i key={level} data-level={level} style={{ width: `${(100 * summary[LEVELS[level].km]) / total}%` }} />
+              ))}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+});
+
+function Key() {
+  return (
+    <ul className="key" aria-label="What the colours mean">
+      {LEVEL_ORDER.map((level) => (
+        <li key={level}>
+          <i data-level={level} aria-hidden="true" />
+          {LEVELS[level].label}
+          {level === "NOT_SURE" && <span>(no airport close enough)</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -120,7 +173,7 @@ function groupStretches(stretches: Stretch[]): Stretch[][] {
   }, []);
 }
 
-function RoadList({ stretches }: { stretches: Stretch[] }) {
+const RoadList = memo(function RoadList({ stretches, here, onPick }: { stretches: Stretch[]; here: number; onPick(s: Stretch): void }) {
   const groups = useMemo(() => groupStretches(stretches), [stretches]);
   return (
     <ol className="road">
@@ -131,35 +184,30 @@ function RoadList({ stretches }: { stretches: Stretch[] }) {
         const places = [...new Set(near.map((s) => s.nearestStation!.city))];
         const start = istClock(first.arriveAt);
         const end = istClock(last.arriveAt);
+        const isHere = here >= first.index && here <= last.index;
         return (
           <li key={first.index} data-level={first.level}>
-            <div className="road-head">
-              <strong>{LEVELS[first.level].label}</strong>
-              <span>
-                {first.fromKm} to {last.toKm} km
+            <button aria-current={isHere ? "location" : undefined} onClick={() => onPick(first)}>
+              <span className="road-head">
+                <strong>{LEVELS[first.level].label}</strong>
+                <span>
+                  {first.fromKm} to {last.toKm} km
+                </span>
               </span>
-            </div>
-            <p>
-              {start === end ? `Around ${start}` : `${start} to ${end}`}
-              {places.length > 0 && `, near ${places.join(" and ")}`}
-            </p>
-            <p className="reason">{reasonFor(group)}</p>
+              <span>
+                {start === end ? `Around ${start}` : `${start} to ${end}`}
+                {places.length > 0 && `, near ${places.join(" and ")}`}
+              </span>
+              {first.level !== "NOT_SURE" && <span className="reason">{strongestReason(group)}</span>}
+            </button>
           </li>
         );
       })}
     </ol>
   );
-}
+});
 
-function reasonFor(group: Stretch[]): string {
-  const first = group[0]!;
-  if (first.level === "NOT_SURE") {
-    const tooFar = group.some((s) => s.reasons[0]?.startsWith("The nearest"));
-    return tooFar
-      ? "Too far from any airport reading, and the forecast shows nothing. Forecasts often miss fog."
-      : `${first.reasons[0]}.`;
-  }
-  // The stretch with the most evidence explains the group best.
+function strongestReason(group: Stretch[]): string {
   const best = group.reduce((a, b) => (b.reasons.length > a.reasons.length ? b : a));
   return `${best.reasons.join(". ")}.`;
 }
