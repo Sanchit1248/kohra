@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from "react";
+import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, Popup, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import type { FeatureCollection } from "geojson";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import { cumulativeKm, sliceByKm } from "../shared/geo";
+import { istClock } from "../shared/time";
+import type { LonLat, Stretch } from "../shared/types";
+import { LEVELS } from "./levels";
+
+setWorkerUrl(workerUrl);
+
+const STYLE = "https://tiles.openfreemap.org/styles/positron";
+
+interface Props {
+  geometry: LonLat[];
+  stretches: Stretch[];
+}
+
+function toFeatures(geometry: LonLat[], stretches: Stretch[]): FeatureCollection {
+  const line = cumulativeKm(geometry);
+  // Thinning the line shortens it slightly, so scale stretch distances to match.
+  const scale = line[line.length - 1]! / (stretches[stretches.length - 1]?.toKm || 1);
+  return {
+    type: "FeatureCollection",
+    features: stretches.map((s) => ({
+      type: "Feature",
+      properties: { index: s.index, level: s.level, color: LEVELS[s.level].color },
+      geometry: { type: "LineString", coordinates: sliceByKm(geometry, line, s.fromKm * scale, s.toKm * scale) },
+    })),
+  };
+}
+
+export function RouteMap({ geometry, stretches }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const map = useRef<MapLibre | null>(null);
+  const latest = useRef(stretches);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  latest.current = stretches;
+
+  useEffect(() => {
+    let instance: MapLibre;
+    try {
+      instance = new MapLibre({
+        container: box.current!,
+        style: STYLE,
+        center: [79, 27.7],
+        zoom: 5.5,
+        attributionControl: { compact: true },
+        cooperativeGestures: true,
+      });
+    } catch {
+      setFailed(true);
+      return;
+    }
+    map.current = instance;
+    instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    instance.on("load", () => {
+      instance.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      const layout = { "line-cap": "butt", "line-join": "round" } as const;
+      instance.addLayer({ id: "edge", type: "line", source: "route", layout, paint: { "line-color": "#fff", "line-width": 11 } });
+      instance.addLayer({
+        id: "known",
+        type: "line",
+        source: "route",
+        layout,
+        filter: ["!=", ["get", "level"], "NOT_SURE"],
+        paint: { "line-color": ["get", "color"], "line-width": 7 },
+      });
+      instance.addLayer({
+        id: "unsure",
+        type: "line",
+        source: "route",
+        layout,
+        filter: ["==", ["get", "level"], "NOT_SURE"],
+        paint: { "line-color": ["get", "color"], "line-width": 5, "line-dasharray": [1.4, 1] },
+      });
+      instance.on("click", "edge", (event) => {
+        const stretch = latest.current[Number(event.features?.[0]?.properties.index)];
+        if (!stretch) return;
+        const content = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = `${LEVELS[stretch.level].label}, around ${istClock(stretch.arriveAt)}`;
+        const reason = document.createElement("p");
+        reason.textContent = stretch.reasons[0] ?? "";
+        content.append(title, reason);
+        new Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(event.lngLat).setDOMContent(content).addTo(instance);
+      });
+      instance.on("mouseenter", "edge", () => {
+        instance.getCanvas().style.cursor = "pointer";
+      });
+      instance.on("mouseleave", "edge", () => {
+        instance.getCanvas().style.cursor = "";
+      });
+      setReady(true);
+    });
+    return () => {
+      map.current = null;
+      setReady(false);
+      instance.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    (map.current?.getSource("route") as GeoJSONSource | undefined)?.setData(toFeatures(geometry, stretches));
+  }, [ready, geometry, stretches]);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!ready || !instance || geometry.length < 2) return;
+    const bounds = geometry.reduce((b, p) => b.extend(p), new LngLatBounds(geometry[0], geometry[0]));
+    instance.fitBounds(bounds, { padding: 48, animate: false });
+    const ends = [geometry[0]!, geometry[geometry.length - 1]!].map((p) => {
+      const dot = document.createElement("div");
+      dot.className = "map-end";
+      return new Marker({ element: dot }).setLngLat(p).addTo(instance);
+    });
+    return () => ends.forEach((m) => m.remove());
+  }, [ready, geometry]);
+
+  return (
+    <div className="map">
+      {failed ? (
+        <p className="map-failed">The map can't be drawn on this device. The list below has the same information.</p>
+      ) : (
+        <div ref={box} className="map-canvas" role="region" aria-label="Route map coloured by fog risk" />
+      )}
+    </div>
+  );
+}

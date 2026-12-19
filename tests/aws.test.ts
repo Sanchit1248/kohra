@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CalculateRoutesCommandOutput, GeoRoutesClient } from "@aws-sdk/client-geo-routes";
+import { amazonLocationRoute, toRoute } from "../server/amazonLocation";
+import { packTrip, unpackTrip } from "../server/dynamo";
+import { cachedForecast } from "../server/forecastCache";
+import { memoryStore, type SavedTrip } from "../server/store";
+import type { Route } from "../shared/types";
+
+const places = [{ name: "Delhi", lat: 28.6, lon: 77.2 }, { name: "Agra", lat: 27.2, lon: 78 }, { name: "Lucknow", lat: 26.8, lon: 80.9 }];
+const osrm: Route = { distanceKm: 1, durationMin: 1, geometry: [[77, 28], [78, 27]], provider: "osrm" };
+const output = {
+  Routes: [
+    {
+      Summary: { Distance: 536_000, Duration: 24_000 },
+      Legs: [{ Geometry: { LineString: [[77.2, 28.6], [78, 27.2]] } }, { Geometry: { LineString: [[78, 27.2], [80.9, 26.8]] } }],
+    },
+  ],
+} as unknown as CalculateRoutesCommandOutput;
+
+describe("Amazon Location", () => {
+  it("joins the legs into one road", () => {
+    expect(toRoute(output)).toMatchObject({ distanceKm: 536, durationMin: 400, provider: "amazon-location" });
+    expect(toRoute(output)!.geometry).toHaveLength(4);
+    expect(toRoute({ Routes: [] } as unknown as CalculateRoutesCommandOutput)).toBeNull();
+  });
+  it("sends longitude first, and falls back when it fails", async () => {
+    const send = vi.fn(async (_command: { input: unknown }) => output);
+    const client = { send } as unknown as GeoRoutesClient;
+    const fallback = vi.fn(async () => osrm);
+    expect((await amazonLocationRoute(client, fallback)(places)).provider).toBe("amazon-location");
+    expect(send.mock.calls[0]![0].input).toMatchObject({ Origin: [77.2, 28.6], Destination: [80.9, 26.8], Waypoints: [{ Position: [78, 27.2] }] });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    send.mockRejectedValueOnce(new Error("AccessDenied"));
+    expect(await amazonLocationRoute(client, fallback)(places)).toBe(osrm);
+  });
+});
+
+describe("storage", () => {
+  const trip: SavedTrip = {
+    tripId: "b".repeat(24), request: { origin: places[0]!, destination: places[2]!, departAt: "2026-12-19T23:30:00.000Z" },
+    route: osrm, forecast: null, chatId: 1, lastLevel: "HIGH", lastAlertAt: null, remindedAt: null, status: "watching", expiresAt: 1,
+  };
+  it("packs a trip without losing anything", () => {
+    expect(unpackTrip(packTrip(trip))).toEqual(trip);
+  });
+  it("doesn't restart alerts someone just stopped", async () => {
+    const store = memoryStore();
+    await store.saveTrip({ ...trip, status: "stopped" });
+    await store.updateWatched(trip);
+    expect((await store.getTrip(trip.tripId))!.status).toBe("stopped");
+  });
+  it("asks for each forecast point once an hour", async () => {
+    let clock = 0;
+    const load = vi.fn(async (points: [number, number][]) => points.map((p) => ({ times: [], visibilityM: [p[0]], humidityPct: [] })));
+    const forecast = cachedForecast(load, () => clock);
+    await forecast([[77, 28], [78, 27]]);
+    expect((await forecast([[78, 27], [80, 26]])).map((p) => p!.visibilityM[0])).toEqual([78, 80]);
+    expect(load.mock.calls.map((c) => c[0].length)).toEqual([2, 1]);
+    clock = 3_600_000;
+    await forecast([[77, 28]]);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+});

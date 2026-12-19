@@ -1,0 +1,99 @@
+export type Level = "HIGH" | "POSSIBLE" | "NOT_SURE" | "NO_SIGNS";
+
+export interface Place {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/** Longitude first, like GeoJSON. */
+export type LonLat = [number, number];
+
+export interface TripRequest {
+  origin: Place;
+  destination: Place;
+  via?: Place[];
+  /** ISO 8601, UTC. */
+  departAt: string;
+}
+
+export interface Reading {
+  stationId: string;
+  observedAt: string;
+  visibilityM: number;
+}
+
+export interface Station {
+  id: string;
+  city: string;
+  lat: number;
+  lon: number;
+}
+
+export interface Route {
+  distanceKm: number;
+  durationMin: number;
+  geometry: LonLat[];
+  provider: "amazon-location" | "osrm";
+}
+
+/** Hourly forecast for one point. Arrays line up with `times` (ISO 8601, UTC). */
+export interface PointForecast {
+  times: string[];
+  visibilityM: (number | null)[];
+  humidityPct: (number | null)[];
+}
+
+export interface Stretch {
+  index: number;
+  fromKm: number;
+  toKm: number;
+  mid: { lat: number; lon: number };
+  arriveAt: string;
+  level: Level;
+  reasons: string[];
+  nearestStation: { id: string; city: string; distanceKm: number } | null;
+}
+
+export interface RiskSummary {
+  highKm: number;
+  possibleKm: number;
+  notSureKm: number;
+  noSignsKm: number;
+}
+
+/** The same road, driven at one particular departure time. */
+export interface DepartureOption {
+  departAt: string;
+  summary: RiskSummary;
+  stretches: Stretch[];
+}
+
+export interface TripPlan {
+  distanceKm: number;
+  durationMin: number;
+  geometry: LonLat[];
+  routeProvider: Route["provider"];
+  /** Requested departure. */
+  stretches: Stretch[];
+  summary: RiskSummary;
+  /** Requested departure first, then each later hour we compared. */
+  options: DepartureOption[];
+  /** Null when no other time has fewer fog warnings. */
+  suggestion: { departAt: string; highKm: number; possibleKm: number } | null;
+  /** Newest airport reading used, or null if there were none. */
+  dataUpdatedAt: string | null;
+  plannedAt: string;
+}
+
+/** What the API returns: the plan, plus whether Telegram alerts are switched on. */
+export type PlanResponse = TripPlan & { alertsAvailable: boolean };
+
+export interface ReplayNight {
+  day: string;
+  title: string;
+  note: string;
+  departAt: string;
+  frames: { label: string; asOf: string; plan: TripPlan }[];
+  observed: { city: string; readings: { at: string; visibilityM: number | null }[] }[];
+}

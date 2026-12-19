@@ -1,0 +1,181 @@
+import { describe, expect, it, vi } from "vitest";
+import { cumulativeKm, sliceByKm } from "../shared/geo";
+import type { LonLat, PointForecast, Reading, Route } from "../shared/types";
+import { handleApi, type ApiDeps } from "../server/http";
+import { buildPlan, parseTripRequest, splitRoad } from "../server/planTrip";
+import { parseMetars, parseVisibility } from "../server/providers";
+import { collect, currentReadings } from "../server/readings";
+import { memoryStore, type SavedTrip } from "../server/store";
+import { decideAlert, watchTrips } from "../server/watch";
+
+const now = "2026-12-19T15:30:00.000Z"; // 9 pm IST
+const departAt = "2026-12-19T23:30:00.000Z"; // 5 am IST
+// About 100 km straight north from Delhi airport.
+const geometry: LonLat[] = [[77.117, 28.567], [77.117, 29.467]];
+const route: Route = { distanceKm: 100, durationMin: 120, geometry, provider: "osrm" };
+
+const times = Array.from({ length: 72 }, (_, h) => new Date(Date.parse("2026-12-19T00:00:00Z") + h * 3_600_000).toISOString());
+const forecast = (visibility: number, humidity: number): PointForecast => ({
+  times,
+  visibilityM: times.map(() => visibility),
+  humidityPct: times.map(() => humidity),
+});
+const reading = (observedAt: string, visibilityM: number, stationId = "VIDP"): Reading => ({ stationId, observedAt, visibilityM });
+/** Half-hourly readings for the 30 hours before `now`. */
+const history = (visibilityM: number): Reading[] =>
+  Array.from({ length: 61 }, (_, i) => reading(new Date(Date.parse(now) - i * 1_800_000).toISOString(), visibilityM));
+
+const plan = (change: Partial<Parameters<typeof buildPlan>[0]> = {}) => {
+  const sections = splitRoad(geometry);
+  return buildPlan({ route, sections, forecasts: sections.map(() => forecast(9000, 70)), readings: history(4000), departAt, now, ...change });
+};
+
+describe("planner", () => {
+  it("splits the road into even stretches that cover all of it", () => {
+    const sections = splitRoad(geometry);
+    expect(sections).toHaveLength(5);
+    expect(sections[0]!.fromKm).toBe(0);
+    expect(sections[4]!.toKm).toBeCloseTo(100, 0);
+    const line = cumulativeKm(geometry);
+    expect(sliceByKm(geometry, line, 20, 40)).toHaveLength(2);
+  });
+
+  it("judges each stretch at the time you reach it", () => {
+    const { stretches } = plan();
+    expect(stretches[0]!.arriveAt).toBe("2026-12-19T23:42:00.000Z");
+    expect(stretches[4]!.arriveAt).toBe("2026-12-20T01:18:00.000Z");
+    expect(stretches.map((s) => s.level)).toEqual(["NO_SIGNS", "NO_SIGNS", "NOT_SURE", "NOT_SURE", "NOT_SURE"]);
+  });
+
+  it("never uses a reading from after the check", () => {
+    const later = reading("2026-12-19T16:00:00.000Z", 50);
+    const result = plan({ readings: [...history(4000), later] });
+    expect(result.dataUpdatedAt).toBe(now);
+    expect(result.summary.highKm).toBe(0);
+  });
+
+  it("says not sure when every source is down", () => {
+    const sections = splitRoad(geometry);
+    const result = plan({ readings: [], forecasts: sections.map(() => null) });
+    expect(new Set(result.stretches.map((s) => s.level))).toEqual(new Set(["NOT_SURE"]));
+    expect(result.suggestion).toBeNull();
+  });
+
+  it("suggests the first hour with fewer warnings, or nothing", () => {
+    const humidUntil = (hour: string): PointForecast => ({ ...forecast(9000, 70), humidityPct: times.map((t) => (t < hour ? 99 : 70)) });
+    const sections = splitRoad(geometry);
+    const better = plan({ forecasts: sections.map(() => humidUntil("2026-12-20T03:00:00.000Z")) });
+    expect(better.summary.possibleKm).toBe(100);
+    expect(better.suggestion).toEqual({ departAt: "2026-12-20T03:30:00.000Z", highKm: 0, possibleKm: 0 });
+    expect(plan().suggestion).toBeNull();
+    expect(plan({ forecasts: sections.map(() => forecast(300, 99)) }).suggestion).toBeNull();
+  });
+});
+
+describe("input", () => {
+  const good = { origin: { name: "A", lat: 28, lon: 77 }, destination: { name: "B", lat: 27, lon: 80 }, departAt };
+  it("accepts a good trip and explains a bad one", () => {
+    expect(parseTripRequest(good, now).via).toEqual([]);
+    expect(() => parseTripRequest({ ...good, origin: { name: "A" } }, now)).toThrow("Choose a start");
+    expect(() => parseTripRequest({ ...good, destination: { name: "Paris", lat: 48, lon: 2 } }, now)).toThrow("India");
+    expect(() => parseTripRequest({ ...good, departAt: "soon" }, now)).toThrow("when you want to leave");
+    expect(() => parseTripRequest({ ...good, departAt: "2026-12-19T10:00:00Z" }, now)).toThrow("already passed");
+    expect(() => parseTripRequest({ ...good, departAt: "2026-12-22T10:00:00Z" }, now)).toThrow("16 hours");
+  });
+  it("reads visibility in miles", () => {
+    expect([0.06, "6+", 0, null, "", "M"].map(parseVisibility)).toEqual([97, 9656, 0, null, null, null]);
+    expect(parseMetars([{ icaoId: "VIDP", obsTime: 1797687000, visib: 0.62 }, { icaoId: "VIDP", visib: 1 }, {}])).toEqual([
+      { stationId: "VIDP", observedAt: "2026-12-19T13:30:00.000Z", visibilityM: 998 },
+    ]);
+  });
+});
+
+describe("collector", () => {
+  it("fills in history first, then asks for less", async () => {
+    const store = memoryStore();
+    const fetchLive = vi.fn(async () => history(4000));
+    await collect(store, now, fetchLive);
+    await collect(store, now, fetchLive);
+    expect(fetchLive.mock.calls).toEqual([[30], [3]]);
+    expect(await currentReadings(store, now, fetchLive)).toHaveLength(61);
+    expect(fetchLive).toHaveBeenCalledTimes(2);
+  });
+  it("falls back to live data when saved readings are old, and survives an outage", async () => {
+    const broken = { ...memoryStore(), recentReadings: async () => Promise.reject(new Error("no table")) };
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    expect(await currentReadings(broken, now, async () => history(100))).toHaveLength(61);
+    const store = memoryStore();
+    await store.putReadings(history(4000));
+    const later = "2026-12-19T18:00:00.000Z";
+    expect(await currentReadings(store, later, async () => [reading(later, 100)])).toEqual([reading(later, 100)]);
+    expect((await currentReadings(store, later, async () => Promise.reject(new Error("down")))).length).toBeGreaterThan(0);
+  });
+});
+
+describe("alerts", () => {
+  const trip: SavedTrip = {
+    tripId: "a".repeat(24),
+    request: { origin: { name: "Delhi", lat: 28.5, lon: 77.1 }, destination: { name: "Panipat", lat: 29.4, lon: 77.1 }, departAt },
+    route, forecast: null, chatId: 7, lastLevel: "NO_SIGNS", lastAlertAt: now, remindedAt: null, status: "watching", expiresAt: 0,
+  };
+  it("sends on a change, once before leaving, and never after", () => {
+    expect(decideAlert(trip, "NOT_SURE", now)).toBeNull();
+    expect(decideAlert(trip, "HIGH", now)).toBe("changed");
+    expect(decideAlert({ ...trip, lastLevel: "HIGH" }, "HIGH", now)).toBeNull();
+    expect(decideAlert(trip, "NO_SIGNS", "2026-12-19T21:30:00.000Z")).toBe("reminder");
+    expect(decideAlert({ ...trip, remindedAt: now }, "NO_SIGNS", "2026-12-19T22:00:00.000Z")).toBeNull();
+    expect(decideAlert(trip, "HIGH", departAt)).toBeNull();
+  });
+  it("doesn't repeat itself, and retries if Telegram fails", async () => {
+    const store = memoryStore();
+    await store.saveTrip(trip);
+    const providers = { forecast: vi.fn(async (points: LonLat[]) => points.map(() => forecast(300, 99))) };
+    const send = vi.fn(async (_chat: number, _text: string) => {});
+    send.mockRejectedValueOnce(new Error("Telegram answered 500"));
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    expect((await watchTrips(store, history(4000), providers, send, now)).failed).toBe(1);
+    expect((await watchTrips(store, history(4000), providers, send, now)).sent).toBe(1);
+    expect((await watchTrips(store, history(4000), providers, send, now)).sent).toBe(0);
+    expect(send.mock.calls[1]![1]).toContain("Fog likely on 100 km, first near Delhi around 5:12 am.");
+    await watchTrips(store, history(4000), providers, send, departAt);
+    expect((await store.getTrip(trip.tripId))!.status).toBe("stopped");
+  });
+});
+
+describe("API", () => {
+  const deps = (telegram = true) => {
+    const send = vi.fn(async (_chat: number, _text: string) => {});
+    const api: ApiDeps = {
+      providers: { route: async () => route, forecast: async (p) => p.map(() => forecast(9000, 70)), readings: async () => history(4000) },
+      store: memoryStore(),
+      telegram: telegram ? { botName: "fog_bot", webhookSecret: "s3cret", send } : null,
+      now: () => now,
+    };
+    const post = (path: string, body: unknown, headers = {}) => handleApi({ method: "POST", path, headers, body: JSON.stringify(body) }, api);
+    return { api, post, send };
+  };
+  const trip = { origin: { name: "Delhi", lat: 28.5, lon: 77.1 }, destination: { name: "Panipat", lat: 29.4, lon: 77.1 }, departAt };
+  const hook = { "x-telegram-bot-api-secret-token": "s3cret" };
+
+  it("plans, and reports problems in plain words", async () => {
+    const { post } = deps(false);
+    expect(await post("/trips/plan", trip)).toMatchObject({ status: 200, body: { distanceKm: 100, alertsAvailable: false } });
+    expect(await post("/trips/plan", {})).toEqual({ status: 400, body: { error: "Choose a start from the list." } });
+    expect((await post("/trips", trip)).status).toBe(503);
+    expect((await post("/nope", {})).status).toBe(404);
+  });
+
+  it("links a trip to one Telegram chat, then stops on request", async () => {
+    const { api, post, send } = deps();
+    const saved = (await post("/trips", trip)).body as { tripId: string; telegramLink: string };
+    expect(saved.telegramLink).toBe(`https://t.me/fog_bot?start=${saved.tripId}`);
+    const message = (id: number, text: string) => ({ message: { chat: { id }, text } });
+    expect((await post("/telegram/webhook", message(1, `/start ${saved.tripId}`))).status).toBe(401);
+    await post("/telegram/webhook", message(1, `/start ${saved.tripId}`), hook);
+    expect(await api.store.getTrip(saved.tripId)).toMatchObject({ chatId: 1, status: "watching" });
+    await post("/telegram/webhook", message(2, `/start ${saved.tripId}`), hook);
+    expect(send.mock.lastCall![1]).toContain("already watching");
+    await post("/telegram/webhook", message(1, "/stop"), hook);
+    expect(await api.store.watchedTrips()).toEqual([]);
+  });
+});
