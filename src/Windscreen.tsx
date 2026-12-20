@@ -68,14 +68,18 @@ export const Windscreen = memo(function Windscreen({ visibilityM, at, travelled 
           <TailLamps />
         </g>
         <g style={fade(STONE_M)}>
-          <Stone kmLeft={kmLeft} />
+          <Stone side={-2.95} text={kmLeft} />
         </g>
       </g>
 
-      {/* Only the outline of a road: we have no reading to draw from. */}
+      {/* Flat greys and a "?" on the stones: we have no reading to draw from. Crisp edges, so it can't pass for fog or a clear day. */}
       <g className="unknown">
-        <rect width={WIDTH} height={HEIGHT} />
-        <path d={`M0 ${HORIZON}H${WIDTH} M${screenX(-2, 8)} ${HEIGHT}L500 ${HORIZON}L${WIDTH} ${groundY(8) - 115}`} />
+        <rect width={WIDTH} height={HEIGHT} fill="#cbd3d7" />
+        <rect y={HORIZON} width={WIDTH} height={HEIGHT - HORIZON} fill="#b1bbc0" />
+        <polygon points={`${screenX(-2.4, 8)},${HEIGHT} ${screenX(2.4, 8)},${HEIGHT} 500,${HORIZON}`} fill="#929da4" />
+        {/* One on each side, so both halves of a split windscreen have one. */}
+        <Stone side={-2.95} text="?" />
+        <Stone side={2.95} text="?" />
       </g>
     </svg>
   );
@@ -176,15 +180,15 @@ function TailLamps() {
   );
 }
 
-function Stone({ kmLeft }: { kmLeft?: number }) {
+function Stone({ side, text }: { side: number; text?: number | string }) {
   const m = pixelsPerMetre(STONE_M);
   return (
-    <g transform={`translate(${screenX(-2.95, STONE_M)} ${groundY(STONE_M)}) scale(${m})`}>
+    <g transform={`translate(${screenX(side, STONE_M)} ${groundY(STONE_M)}) scale(${m})`}>
       <path d="M-0.3 0V-0.62a0.3 0.3 0 0 1 0.6 0V0Z" fill="#fbfbf8" />
       <path d="M-0.3 -0.55V-0.62a0.3 0.3 0 0 1 0.6 0V-0.55Z" fill="#f7c325" />
-      {kmLeft !== undefined && (
+      {text !== undefined && (
         <text y="-0.22" textAnchor="middle" fontSize="0.25" fontWeight="800" fill="#20272c">
-          {kmLeft}
+          {text}
         </text>
       )}
     </g>

@@ -15,6 +15,7 @@ Enter any road trip in north India. Kohra works out when you'd reach each 20 km 
 
 - **See the difference.** One windscreen shows the same road at two leaving times, drawn from the visibility each one is based on.
 - **Know where to stop.** It finds the last mapped fuel pump before the fog, on your side of the road.
+- **Drive it first.** Press one button and watch the whole road go by, with the reason for each warning.
 - **Try another road.** It checks up to three other roads for the same trip and hour, and says when a road only looks better because we know less about it.
 - **Watch the night.** Fog now plays back the last 24 hours of fog, town by town.
 - **Use it in Hindi.** The whole site works in Hindi, and place search understands Hindi names and common misspellings.
@@ -35,11 +36,11 @@ None of us had used AWS before this weekend.
 
 ## AI tools used
 
-Claude Code (Claude Opus 5.5), for research, code, tests and design. We also tested two small Qwen models on our own computer to see if they could predict fog better than our rules. We kept the rules, because they can explain every warning.
+Claude Code (Claude Opus 5.5), for research, code, tests and design. We also tested two small Qwen models on our own computer to see if they could predict fog better than our rules. We kept the rules, because they can explain every warning. The demo video was recorded from the live site by a script Claude wrote, and its narration is Kokoro, an open-source computer voice.
 
 ## What's next
 
-Telegram alerts, so your phone tells you if the risk changes overnight. The code is written but not switched on yet. After that: bus operators and truck fleets.
+Telegram alerts, so your phone tells you if the risk changes overnight. The button and the bot are live, but we haven't yet confirmed an alert arriving on a real phone. After that: bus operators and truck fleets.
 
 ## Data
 

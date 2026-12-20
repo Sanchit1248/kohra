@@ -95,8 +95,6 @@ footer strong { color: var(--ink); }
 .windscreen .view > g { transition: opacity 0.35s; }
 .windscreen .unknown { opacity: 0; transition: opacity 0.35s; }
 .windscreen[data-known="false"] .unknown { opacity: 1; }
-.windscreen .unknown rect { fill: #c3ccd1; }
-.windscreen .unknown path { fill: none; stroke: #7f8b93; stroke-width: 3; stroke-dasharray: 10 12; }
 .glass-note { position: absolute; inset: 22% 0 auto; margin: auto; text-align: center; font-size: clamp(18px, 2.6vw, 26px); font-weight: 700; color: var(--ink); }
 .dash { display: grid; gap: 14px; padding: 14px clamp(10px, 2vw, 24px) 16px; }
 .dash-read { display: grid; grid-template-columns: auto 1fr; gap: clamp(14px, 3vw, 28px); align-items: start; min-height: 106px; }
