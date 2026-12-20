@@ -7,7 +7,7 @@ import { fogTimeline } from "./fogNow";
 import { parseTripRequest, planTrip } from "./planTrip";
 import { UserError, type Providers } from "./providers";
 import type { SavedTrip, Store } from "./store";
-import { alertText, replan, tripExpiry, worstLevel, type SendMessage } from "./watch";
+import { alertText, ChatGone, replan, tripExpiry, worstLevel, type SendMessage } from "./watch";
 
 export interface ApiDeps {
   providers: Providers;
@@ -175,6 +175,7 @@ export function telegramSender(token: string): SendMessage {
       signal: AbortSignal.timeout(10_000),
     });
     // Never include the URL in the error: it contains the token.
+    if (response.status === 403) throw new ChatGone("Telegram answered 403");
     if (!response.ok) throw new Error(`Telegram answered ${response.status}`);
   };
 }

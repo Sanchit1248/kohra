@@ -104,10 +104,13 @@ Use `npm ci`, not `npm install`. Some npm versions drop lines from `package-lock
 
 ### Telegram alerts
 
-1. Create a bot with [@BotFather](https://t.me/BotFather).
-2. In Amplify, under **Hosting > Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`.
+1. Create a bot with [@BotFather](https://t.me/BotFather). It gives you the bot's token.
+2. In Amplify, under **Hosting > Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`. The secret is any long random text you make up, using only letters, numbers, `_` and `-`. Telegram refuses anything else, so base64 won't do.
 3. Under **Hosting > Environment variables**, add `TELEGRAM_BOT_NAME` (without the @), then redeploy.
-4. Copy `.env.example` to `.env`, fill it in, and run `node --env-file=.env scripts/setTelegramWebhook.mjs https://YOUR-API-URL`.
+4. Copy `.env.example` to `.env`, fill in the same token and secret, and run `node --env-file=.env scripts/setTelegramWebhook.mjs https://YOUR-API-URL`. The API address is `apiUrl` in `amplify_outputs.json`, which Amplify offers under **Deployed backend resources**. The script should print "Webhook was set".
+5. Plan a trip on the site, tap **Alert me if this changes**, and press Start in Telegram. The bot should answer within a few seconds.
+
+[tests/telegram.test.ts](tests/telegram.test.ts) runs both Lambda functions and the setup script against a stand-in that follows Telegram's rules, so most mistakes show up before a real bot is involved.
 
 ### Trips in your own words
 

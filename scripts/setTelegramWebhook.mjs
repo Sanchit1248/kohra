@@ -14,4 +14,7 @@ const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, 
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ url: `${apiUrl.replace(/\/$/, "")}/telegram/webhook`, secret_token: secret, allowed_updates: ["message"] }),
 });
-console.log((await response.json()).description);
+const answer = await response.json();
+console.log(answer.description);
+// Telegram says why it refused, but a refusal must still fail the command.
+if (!answer.ok) process.exitCode = 1;

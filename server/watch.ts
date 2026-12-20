@@ -11,6 +11,9 @@ const REMIND_H = 2;
 
 export type SendMessage = (chatId: number, text: string) => Promise<void>;
 
+/** Telegram won't deliver to this chat again, for example because the person blocked the bot. */
+export class ChatGone extends Error {}
+
 const RANK: Record<Level, number> = { HIGH: 2, POSSIBLE: 1, NOT_SURE: 0, NO_SIGNS: 0 };
 
 export function worstLevel(plan: TripPlan): Level {
@@ -121,6 +124,8 @@ export async function watchTrips(store: Store, readings: Reading[], providers: P
       // One broken trip must not stop the others; it is retried in 30 minutes.
       result.failed++;
       console.error("Could not check trip", trip.tripId, error);
+      // Unless retrying can't help: then stop, instead of failing every 30 minutes until they leave.
+      if (error instanceof ChatGone) await store.updateWatched({ ...trip, status: "stopped" }).catch(() => {});
     }
   }
   return result;
