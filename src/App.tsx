@@ -5,7 +5,9 @@ import { Accuracy } from "./Accuracy";
 import { planTrip, watchTrip } from "./api";
 import { Replay } from "./Replay";
 import { Result } from "./Result";
-import { demoTrip, TripForm } from "./TripForm";
+import { ShareButton } from "./ShareButton";
+import { demoTrip, TripForm, withUsableTime } from "./TripForm";
+import { readTripHash, tripHash } from "./tripLink";
 import { Windscreen } from "./Windscreen";
 
 const PAGES = [
@@ -14,7 +16,10 @@ const PAGES = [
   ["#accuracy", "Accuracy"],
 ] as const;
 
-const currentPage = () => (PAGES.some(([hash]) => hash === location.hash) ? location.hash : "#trip");
+function currentPage(): string {
+  const page = location.hash.split("?")[0]!;
+  return PAGES.some(([hash]) => hash === page) ? page : "#trip";
+}
 
 function usePage(): string {
   const [page, setPage] = useState(currentPage);
@@ -31,15 +36,17 @@ function usePage(): string {
 
 export function App() {
   const page = usePage();
+  // Leads back to the planned trip, so a refresh after visiting another page keeps it.
+  const [tripLink, setTripLink] = useState(() => (readTripHash(location.hash) ? location.hash : "#trip"));
   return (
     <>
       <header>
-        <a className="brand" href="#trip">
+        <a className="brand" href={tripLink}>
           Kohra
         </a>
         <nav aria-label="Pages">
           {PAGES.map(([hash, label]) => (
-            <a key={hash} href={hash} aria-current={page === hash ? "page" : undefined}>
+            <a key={hash} href={hash === "#trip" ? tripLink : hash} aria-current={page === hash ? "page" : undefined}>
               {label}
             </a>
           ))}
@@ -48,7 +55,7 @@ export function App() {
       <main>
         {/* Kept mounted so a planned trip survives a look at the other pages. */}
         <div hidden={page !== "#trip"}>
-          <TripPage />
+          <TripPage onLink={setTripLink} />
         </div>
         {page === "#replay" && <Replay />}
         {page === "#accuracy" && <Accuracy />}
@@ -69,9 +76,24 @@ export function App() {
   );
 }
 
-function TripPage() {
-  const [trip, setTrip] = useState<TripRequest>(demoTrip);
-  const [isExample, setIsExample] = useState(true);
+interface Opening {
+  trip: TripRequest;
+  isExample: boolean;
+  /** The link's leaving time couldn't be checked, so we used another. */
+  moved: boolean;
+}
+
+function openingTrip(): Opening {
+  const linked = readTripHash(location.hash);
+  return linked ? { ...withUsableTime(linked), isExample: false } : { trip: demoTrip(), isExample: true, moved: false };
+}
+
+function TripPage({ onLink }: { onLink(link: string): void }) {
+  const [opening, setOpening] = useState(openingTrip);
+  const [trip, setTrip] = useState(opening.trip);
+  const [isExample, setIsExample] = useState(opening.isExample);
+  const [moved, setMoved] = useState(opening.moved);
+  const shownLink = useRef("");
   const [editing, setEditing] = useState(false);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [error, setError] = useState("");
@@ -79,7 +101,7 @@ function TripPage() {
   const running = useRef<AbortController | null>(null);
   const places = useMemo(() => [trip.origin, ...(trip.via ?? []), trip.destination], [trip]);
 
-  const run = useCallback(async (request: TripRequest) => {
+  const run = useCallback(async (request: TripRequest, example: boolean) => {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
@@ -89,19 +111,43 @@ function TripPage() {
       const result = await planTrip(request, controller.signal);
       setTrip(request);
       setPlan(result);
+      setIsExample(example);
       setEditing(false);
+      if (!example) {
+        const link = tripHash(request);
+        shownLink.current = link;
+        onLink(link);
+        if (currentPage() === "#trip") history.replaceState(null, "", link);
+      }
     } catch (problem) {
       if (controller.signal.aborted) return;
       setError((problem as Error).message);
     }
     setBusy(false);
-  }, []);
+  }, [onLink]);
 
   // Open on a real answer for tomorrow morning instead of an empty page.
   useEffect(() => {
-    void run(demoTrip());
+    void run(opening.trip, opening.isExample);
     return () => running.current?.abort();
-  }, [run]);
+  }, [run, opening]);
+
+  // Someone pasted another trip link into this tab.
+  useEffect(() => {
+    const open = () => {
+      if (location.hash === shownLink.current || !readTripHash(location.hash)) return;
+      const next = openingTrip();
+      setTrip(next.trip);
+      setIsExample(false);
+      setMoved(next.moved);
+      setPlan(null);
+      setEditing(false);
+      setOpening(next);
+      onLink(location.hash);
+    };
+    addEventListener("hashchange", open);
+    return () => removeEventListener("hashchange", open);
+  }, [onLink]);
 
   const day = istDay(trip.departAt) === istDay(new Date().toISOString()) ? "today" : "tomorrow";
   return (
@@ -123,10 +169,12 @@ function TripPage() {
       </div>
       <div id="trip-form" hidden={!editing}>
         <TripForm
+          key={tripHash(opening.trip)}
+          initial={opening.trip}
           busy={busy}
           onPlan={(request) => {
-            setIsExample(false);
-            void run(request);
+            setMoved(false);
+            void run(request, false);
           }}
         />
       </div>
@@ -134,7 +182,7 @@ function TripPage() {
         <div className="status error" role="alert">
           <p>{error}</p>
           {!editing && (
-            <button className="secondary" onClick={() => run(trip)}>
+            <button className="secondary" onClick={() => run(trip, isExample)}>
               Try again
             </button>
           )}
@@ -146,10 +194,27 @@ function TripPage() {
           <p>Checking airport readings and the forecast along the road…</p>
         </div>
       )}
+      {plan && moved && (
+        <p className="status">
+          The leaving time in this link has passed or is too far ahead, so we checked {day} at {istClock(trip.departAt)} instead.
+        </p>
+      )}
+      {plan && plan.forecastMissingKm > 0 && (
+        <div className="status error" role="alert">
+          <p>
+            The forecast didn't load for {plan.forecastMissingKm >= plan.distanceKm - 1 ? "this road" : `${plan.forecastMissingKm} km of this road`}, so
+            this check may miss fog.
+          </p>
+          <button className="secondary" disabled={busy} onClick={() => run(trip, isExample)}>
+            {busy ? "Checking…" : "Check again"}
+          </button>
+        </div>
+      )}
       {plan && (
         <div className={busy ? "stale" : undefined} aria-busy={busy}>
           <Result key={plan.plannedAt} plan={plan} places={places}>
             {plan.alertsAvailable && <WatchButton trip={trip} />}
+            <ShareButton trip={trip} />
           </Result>
           <a className="teaser" href="#replay">
             <Windscreen visibilityM={48} at="2025-12-23T02:30:00Z" label="Illustration of dense fog, with a truck just visible ahead" />

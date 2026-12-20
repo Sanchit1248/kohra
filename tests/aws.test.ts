@@ -60,4 +60,21 @@ describe("storage", () => {
     await forecast([[77, 28]]);
     expect(load).toHaveBeenCalledTimes(3);
   });
+  it("keeps the points it needs when the cache fills up", async () => {
+    const forecast = cachedForecast(async (points) => points.map(() => ({ times: [], visibilityM: [1], humidityPct: [] })), () => 0);
+    await forecast(Array.from({ length: 2001 }, (_, i) => [70 + i / 100, 28] as [number, number]));
+    expect((await forecast([[70, 28], [60, 28]])).every(Boolean)).toBe(true);
+  });
+  it("uses an older forecast when the service fails, but not a very old one", async () => {
+    let clock = 0;
+    const load = vi.fn(async (points: [number, number][]) => points.map((p) => ({ times: [], visibilityM: [p[0]], humidityPct: [] })));
+    const forecast = cachedForecast(load, () => clock);
+    await forecast([[77, 28]]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    load.mockRejectedValue(new Error("busy"));
+    clock = 2 * 3_600_000;
+    expect((await forecast([[77, 28], [78, 27]])).map((p) => p?.visibilityM[0] ?? null)).toEqual([77, null]);
+    clock = 7 * 3_600_000;
+    expect(await forecast([[77, 28]])).toEqual([null]);
+  });
 });

@@ -156,7 +156,7 @@ function Key() {
         <li key={level}>
           <i data-level={level} aria-hidden="true" />
           {LEVELS[level].label}
-          {level === "NOT_SURE" && <span>(no airport close enough)</span>}
+          {level === "NOT_SURE" && <span>(not enough data there)</span>}
         </li>
       ))}
     </ul>

@@ -88,6 +88,8 @@ export interface TripPlan {
   options: DepartureOption[];
   /** Null when no other time has fewer fog warnings. */
   suggestion: { departAt: string; highKm: number; possibleKm: number } | null;
+  /** Road whose forecast didn't load, so fog there may be missed. Normally 0. */
+  forecastMissingKm: number;
   /** Newest airport reading used, or null if there were none. */
   dataUpdatedAt: string | null;
   plannedAt: string;

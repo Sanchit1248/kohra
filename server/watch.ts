@@ -45,6 +45,7 @@ export function alertText(trip: SavedTrip, plan: TripPlan, kind: "changed" | "re
     lines.push(`Fog ${level === "HIGH" ? "likely" : "possible"} on ${km} km, first ${whereabouts(first)} around ${istClock(first.arriveAt)}.`);
     if (first.reasons[0]) lines.push(`${first.reasons[0]}.`);
   }
+  if (plan.forecastMissingKm > 0) lines.push(`The forecast didn't load for ${plan.forecastMissingKm} km, so this may miss fog.`);
   if (plan.suggestion) lines.push(`Fewer fog warnings if you leave at ${istClock(plan.suggestion.departAt)}.`);
   lines.push("This can change. If you can't see the road, stop somewhere off it.");
   if (kind === "started") lines.push("We'll message you if it changes, and about 2 hours before you leave. Send /stop to end alerts.");
@@ -61,7 +62,8 @@ export async function replan(trip: SavedTrip, readings: Reading[], providers: Pi
   const sections = splitRoad(trip.route.geometry);
   if (!trip.forecast || hoursBetween(trip.forecast.fetchedAt, now) >= FORECAST_REUSE_H) {
     const points = await providers.forecast(sections.map((s) => s.mid)).catch(() => null);
-    if (points) trip.forecast = { fetchedAt: now, points };
+    // A partial forecast must not replace a complete one.
+    if (points && (!trip.forecast || points.every(Boolean))) trip.forecast = { fetchedAt: now, points };
   }
   const forecasts = trip.forecast?.points ?? sections.map(() => null);
   return buildPlan({ route: trip.route, sections, forecasts, readings, departAt: trip.request.departAt, now });
@@ -77,7 +79,9 @@ export async function watchTrips(store: Store, readings: Reading[], providers: P
       }
       const plan = await replan(trip, readings, providers, now);
       const level = worstLevel(plan);
-      const alert = decideAlert(trip, level, now);
+      let alert = decideAlert(trip, level, now);
+      // Don't tell someone the risk dropped when part of the forecast just didn't load.
+      if (alert === "changed" && plan.forecastMissingKm > 0 && RANK[level] < RANK[trip.lastLevel!]) alert = null;
       result.checked++;
       if (alert && trip.chatId !== null) {
         await send(trip.chatId, alertText(trip, plan, alert));

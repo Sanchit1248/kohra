@@ -1,5 +1,5 @@
 import { assessFog } from "../shared/fogRules";
-import { cumulativeKm, nearestStation, pointAtKm, thinLine } from "../shared/geo";
+import { cumulativeKm, distanceKm, nearestStation, pointAtKm, thinLine } from "../shared/geo";
 import { STATIONS } from "../shared/stations";
 import { addHours, addMs, hoursBetween } from "../shared/time";
 import type {
@@ -19,6 +19,8 @@ import { UserError, type Providers } from "./providers";
 
 const STRETCH_KM = 20;
 const MAX_TRIP_KM = 1000;
+/** Closer than this, two places are the same place. */
+const SAME_PLACE_KM = 1;
 export const LATER_HOURS = 6;
 export const MAX_LEAD_H = 16;
 /** A "same hour last night" reading may be this far from the exact time. */
@@ -48,6 +50,14 @@ export function parseTripRequest(body: unknown, now: string): TripRequest {
   const origin = parsePlace(input.origin, "start");
   const destination = parsePlace(input.destination, "destination");
   const via = Array.isArray(input.via) ? input.via.slice(0, 3).map((p) => parsePlace(p, "stop")) : [];
+  const stops = [origin, ...via, destination];
+  for (const [i, place] of stops.slice(1).entries()) {
+    const before = stops[i]!;
+    if (distanceKm([before.lon, before.lat], [place.lon, place.lat]) >= SAME_PLACE_KM) continue;
+    throw new UserError(
+      via.length > 0 ? `${place.name} is in your trip twice in a row. Remove one of them.` : "You start and end at the same place. Choose a different destination.",
+    );
+  }
   const departMs = typeof input.departAt === "string" ? Date.parse(input.departAt) : Number.NaN;
   if (!Number.isFinite(departMs)) throw new UserError("Choose when you want to leave.");
   const departAt = new Date(departMs).toISOString();
@@ -77,7 +87,10 @@ export async function planTrip(request: TripRequest, providers: Providers, now: 
   ]);
   if (route.distanceKm > MAX_TRIP_KM) throw new UserError(`That trip is over ${MAX_TRIP_KM} km. Try it one day at a time.`, 422);
   const sections = splitRoad(route.geometry);
-  const forecasts = await providers.forecast(sections.map((s) => s.mid)).catch(() => sections.map(() => null));
+  const forecasts = await providers.forecast(sections.map((s) => s.mid)).catch((error) => {
+    console.warn("Planning without a forecast:", (error as Error).message);
+    return sections.map(() => null);
+  });
   return buildPlan({ route, sections, forecasts, readings, departAt: request.departAt, now });
 }
 
@@ -134,6 +147,7 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
 
   const options = Array.from({ length: LATER_HOURS + 1 }, (_, h) => optionAt(h));
   const requested = options[0]!;
+  const forecastMissingKm = requested.stretches.reduce((sum, s, i) => (forecasts[i] ? sum : sum + s.toKm - s.fromKm), 0);
   return {
     distanceKm: Math.round(route.distanceKm),
     durationMin: Math.round(route.durationMin),
@@ -142,7 +156,9 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
     stretches: requested.stretches,
     summary: requested.summary,
     options,
-    suggestion: suggest(options),
+    // With part of the forecast missing, a later time can look better only because we know less.
+    suggestion: forecastMissingKm > 0 ? null : suggest(options),
+    forecastMissingKm,
     dataUpdatedAt: newest(known)?.observedAt ?? null,
     plannedAt: now,
   };

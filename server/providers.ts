@@ -19,19 +19,23 @@ export class UserError extends Error {
 }
 
 const METRES_PER_MILE = 1609.34;
+/** Both normally answer in about a second. Even if every try times out, a plan still fits in the API's 29 seconds. */
+const READINGS_TIMEOUT_MS = 6_000;
+const FORECAST_TIMEOUT_MS = 4_500;
 
-async function getJson(url: string, timeoutMs = 12_000): Promise<unknown> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+/** Tries again after each wait. A busy free service often answers a second or two later. */
+async function getJson(url: string, timeoutMs = 12_000, waitsMs = [300]): Promise<unknown> {
+  for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}`);
       return await response.json();
     } catch (error) {
-      lastError = error;
+      const wait = waitsMs[attempt];
+      if (wait === undefined) throw error;
+      await new Promise((done) => setTimeout(done, wait));
     }
   }
-  throw lastError;
 }
 
 // ---------- Airport readings
@@ -58,7 +62,7 @@ export function parseMetars(rows: unknown): Reading[] {
 
 export async function fetchReadings(hours = 30): Promise<Reading[]> {
   const ids = STATIONS.map((s) => s.id).join(",");
-  const rows = await getJson(`https://aviationweather.gov/api/data/metar?ids=${ids}&format=json&hours=${hours}`, 20_000);
+  const rows = await getJson(`https://aviationweather.gov/api/data/metar?ids=${ids}&format=json&hours=${hours}`, READINGS_TIMEOUT_MS);
   return parseMetars(rows);
 }
 
@@ -68,7 +72,7 @@ interface OpenMeteoPoint {
   hourly?: { time: string[]; visibility?: (number | null)[]; relative_humidity_2m?: (number | null)[] };
 }
 
-export async function fetchForecast(points: LonLat[]): Promise<(PointForecast | null)[]> {
+export async function fetchForecast(points: LonLat[], waitsMs = [700, 1500]): Promise<(PointForecast | null)[]> {
   if (points.length === 0) return [];
   const params = new URLSearchParams({
     latitude: points.map((p) => p[1].toFixed(2)).join(","),
@@ -78,7 +82,7 @@ export async function fetchForecast(points: LonLat[]): Promise<(PointForecast | 
     timezone: "UTC",
     forecast_days: "3",
   });
-  const body = await getJson(`https://api.open-meteo.com/v1/forecast?${params}`);
+  const body = await getJson(`https://api.open-meteo.com/v1/forecast?${params}`, FORECAST_TIMEOUT_MS, waitsMs);
   const list = (Array.isArray(body) ? body : [body]) as OpenMeteoPoint[];
   return points.map((_, i) => {
     const hourly = list[i]?.hourly;

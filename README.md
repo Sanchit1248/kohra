@@ -2,6 +2,8 @@
 
 Enter a road trip in north India and see where you're likely to hit fog, and when to leave instead.
 
+**Live site: https://main.d2nq7p2x43ubev.amplifyapp.com**
+
 It's 9 pm in Delhi. A family plans to drive to Lucknow at 5 am. Kohra checks the road stretch by stretch, at the time they'd reach each one, and compares the next six hours.
 
 ## How it works
@@ -10,7 +12,9 @@ It's 9 pm in Delhi. A family plans to drive to Lucknow at 5 am. Kohra checks the
 2. Works out when you'd reach each stretch.
 3. Checks the fog forecast, humidity, and live visibility readings from 12 airports. Airports are our fog sensors; this is not about flights.
 4. Applies fixed rules ([shared/fogRules.ts](shared/fogRules.ts)) to say **fog likely**, **fog possible**, **not sure** or **no fog signs**, always with the reason.
-5. Every 30 minutes, rechecks the trips people are watching and sends a Telegram message if the risk changes.
+5. Every 30 minutes, rechecks the trips people are watching and sends a Telegram message if the risk changes. Alerts stay off until a Telegram bot is connected (see below).
+
+If the forecast doesn't load, the site says so and suggests nothing, instead of guessing. Any trip can be shared as a link.
 
 It never says a road is safe. Fog can form without any of these signs.
 
@@ -49,7 +53,7 @@ npm test
 ## Put it on AWS
 
 1. Push this repo to GitHub.
-2. In the AWS console, switch to **Mumbai (ap-south-1)**, open **Amplify**, choose **Deploy an app**, and connect the repo. `amplify.yml` does the rest.
+2. In the AWS console, switch to **Mumbai (ap-south-1)** and open the [Amplify Gen 2 deploy page](https://console.aws.amazon.com/amplify/create/repo-branch). Connect the repo and keep the default settings. `amplify.yml` does the rest.
 3. Open the live link and plan a trip.
 
 ### Telegram alerts

@@ -3,7 +3,7 @@ import { cumulativeKm, sliceByKm } from "../shared/geo";
 import type { LonLat, PointForecast, Reading, Route } from "../shared/types";
 import { handleApi, type ApiDeps } from "../server/http";
 import { buildPlan, parseTripRequest, splitRoad } from "../server/planTrip";
-import { parseMetars, parseVisibility } from "../server/providers";
+import { fetchForecast, parseMetars, parseVisibility } from "../server/providers";
 import { collect, currentReadings } from "../server/readings";
 import { memoryStore, type SavedTrip } from "../server/store";
 import { decideAlert, watchTrips } from "../server/watch";
@@ -59,6 +59,28 @@ describe("planner", () => {
     const result = plan({ readings: [], forecasts: sections.map(() => null) });
     expect(new Set(result.stretches.map((s) => s.level))).toEqual(new Set(["NOT_SURE"]));
     expect(result.suggestion).toBeNull();
+    expect(result.forecastMissingKm).toBe(100);
+  });
+
+  it("says how much forecast is missing, and suggests nothing on half the facts", () => {
+    const humidEarly: PointForecast = { ...forecast(9000, 70), humidityPct: times.map((t) => (t < "2026-12-20T03:00:00.000Z" ? 99 : 70)) };
+    const sections = splitRoad(geometry);
+    expect(plan().forecastMissingKm).toBe(0);
+    expect(plan({ forecasts: sections.map(() => humidEarly) }).suggestion).not.toBeNull();
+    const partial = plan({ forecasts: sections.map((_, i) => (i === 4 ? null : humidEarly)) });
+    expect(partial.forecastMissingKm).toBe(20);
+    expect(partial.suggestion).toBeNull();
+  });
+
+  it("waits and tries the forecast again before giving up", async () => {
+    const busy = () => new Response("{}", { status: 429 });
+    const good = () => Response.json({ hourly: { time: ["2026-12-20T00:00"], visibility: [200], relative_humidity_2m: [99] } });
+    const web = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(busy()).mockResolvedValueOnce(busy()).mockResolvedValueOnce(good());
+    expect((await fetchForecast([[77, 28]], [0, 0]))[0]!.visibilityM).toEqual([200]);
+    web.mockImplementation(async () => busy());
+    await expect(fetchForecast([[77, 28]], [0, 0])).rejects.toThrow("answered 429");
+    expect(web).toHaveBeenCalledTimes(6);
+    web.mockRestore();
   });
 
   it("suggests the first hour with fewer warnings, or nothing", () => {
@@ -78,6 +100,9 @@ describe("input", () => {
     expect(parseTripRequest(good, now).via).toEqual([]);
     expect(() => parseTripRequest({ ...good, origin: { name: "A" } }, now)).toThrow("Choose a start");
     expect(() => parseTripRequest({ ...good, destination: { name: "Paris", lat: 48, lon: 2 } }, now)).toThrow("India");
+    expect(() => parseTripRequest({ ...good, destination: { ...good.origin, name: "B" } }, now)).toThrow("same place");
+    expect(() => parseTripRequest({ ...good, via: [good.origin] }, now)).toThrow("twice in a row");
+    expect(parseTripRequest({ ...good, via: [good.destination], destination: good.origin }, now).via).toHaveLength(1);
     expect(() => parseTripRequest({ ...good, departAt: "soon" }, now)).toThrow("when you want to leave");
     expect(() => parseTripRequest({ ...good, departAt: "2026-12-19T10:00:00Z" }, now)).toThrow("already passed");
     expect(() => parseTripRequest({ ...good, departAt: "2026-12-22T10:00:00Z" }, now)).toThrow("16 hours");
@@ -125,6 +150,15 @@ describe("alerts", () => {
     expect(decideAlert(trip, "NO_SIGNS", "2026-12-19T21:30:00.000Z")).toBe("reminder");
     expect(decideAlert({ ...trip, remindedAt: now }, "NO_SIGNS", "2026-12-19T22:00:00.000Z")).toBeNull();
     expect(decideAlert(trip, "HIGH", departAt)).toBeNull();
+  });
+  it("doesn't say the risk dropped just because the forecast failed", async () => {
+    const store = memoryStore();
+    await store.saveTrip({ ...trip, lastLevel: "HIGH" });
+    const send = vi.fn(async (_chat: number, _text: string) => {});
+    const down = { forecast: async (points: LonLat[]) => points.map(() => null) };
+    expect((await watchTrips(store, history(4000), down, send, now)).sent).toBe(0);
+    const back = { forecast: async (points: LonLat[]) => points.map(() => forecast(9000, 70)) };
+    expect((await watchTrips(store, history(4000), back, send, "2026-12-19T18:30:00.000Z")).sent).toBe(1);
   });
   it("doesn't repeat itself, and retries if Telegram fails", async () => {
     const store = memoryStore();

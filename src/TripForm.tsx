@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { istClock, istDay } from "../shared/time";
+import { hoursBetween, istClock, istDay } from "../shared/time";
 import type { Place, TripRequest } from "../shared/types";
 import { PlaceInput } from "./PlaceInput";
 
@@ -26,12 +26,25 @@ export function demoTrip(): TripRequest {
   return { origin: DEMO.origin, via: [DEMO.via], destination: DEMO.destination, departAt: usualDeparture(departureTimes()) };
 }
 
-export function TripForm({ busy, onPlan }: { busy: boolean; onPlan(trip: TripRequest): void }) {
-  const times = useMemo(departureTimes, []);
-  const [origin, setOrigin] = useState<Place | null>(DEMO.origin);
-  const [via, setVia] = useState<Place | null>(DEMO.via);
-  const [destination, setDestination] = useState<Place | null>(DEMO.destination);
-  const [departAt, setDepartAt] = useState(() => usualDeparture(times));
+/** A shared link can be opened days later, so move a time we can't check to the usual one. */
+export function withUsableTime(trip: TripRequest): { trip: TripRequest; moved: boolean } {
+  const lead = hoursBetween(new Date().toISOString(), trip.departAt);
+  if (lead > 0 && lead < 15.5) return { trip, moved: false };
+  return { trip: { ...trip, departAt: usualDeparture(departureTimes()) }, moved: true };
+}
+
+interface Props {
+  initial: TripRequest;
+  busy: boolean;
+  onPlan(trip: TripRequest): void;
+}
+
+export function TripForm({ initial, busy, onPlan }: Props) {
+  const times = useMemo(() => [...new Set([...departureTimes(), initial.departAt])].sort(), [initial.departAt]);
+  const [origin, setOrigin] = useState<Place | null>(initial.origin);
+  const [via, setVia] = useState<Place | null>(initial.via?.[0] ?? null);
+  const [destination, setDestination] = useState<Place | null>(initial.destination);
+  const [departAt, setDepartAt] = useState(initial.departAt);
   const [error, setError] = useState("");
   const today = istDay(new Date().toISOString());
 
