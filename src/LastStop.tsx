@@ -1,8 +1,8 @@
 import { addMs, istClock } from "../shared/time";
 import type { DepartureOption, RoadStop, TripPlan } from "../shared/types";
 
-/** Further back than this, it's not "before the fog" any more. */
-const LOOK_BACK_KM = 60;
+/** Expressway pumps can be far apart, but further back than this it's no longer "before the fog". */
+const LOOK_BACK_KM = 100;
 
 /** The last pump before the first stretch with the strongest warning. */
 export function lastStopBefore(option: DepartureOption, stops: RoadStop[]): { stop: RoadStop; fogKm: number; likely: boolean } | null {
