@@ -3,6 +3,7 @@ import { LngLatBounds, Marker, type GeoJSONSource, type Map as MapLibre } from "
 import type { FeatureCollection } from "geojson";
 import { cumulativeKm, pointAtKm, sliceByKm } from "../shared/geo";
 import type { LonLat, Stretch } from "../shared/types";
+import { t } from "./lang";
 import { LEVELS } from "./levels";
 import { createMap } from "./mapBase";
 
@@ -123,9 +124,9 @@ export function RouteMap({ geometry, stretches, share, onPick }: Props) {
   return (
     <div className="map">
       {failed ? (
-        <p className="map-failed">The map can't be drawn on this device. The list below has the same information.</p>
+        <p className="map-failed">{t("The map can't be drawn on this device. The list below has the same information.", "इस डिवाइस पर नक्शा नहीं बन पाया। नीचे की सूची में यही जानकारी है।")}</p>
       ) : (
-        <div ref={box} className="map-canvas" role="region" aria-label="Route map coloured by fog risk" />
+        <div ref={box} className="map-canvas" role="region" aria-label={t("Route map coloured by fog risk", "रास्ते का नक्शा, कोहरे के खतरे के रंगों में")} />
       )}
     </div>
   );

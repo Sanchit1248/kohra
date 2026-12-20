@@ -1,3 +1,6 @@
+import type { PlaceReading } from "./fogRules";
+import type { Words } from "./lang";
+
 export type Level = "HIGH" | "POSSIBLE" | "NOT_SURE" | "NO_SIGNS";
 
 export interface Place {
@@ -6,11 +9,27 @@ export interface Place {
   lon: number;
 }
 
+/** A search result: enough to tell apart towns that share a name. */
+export interface FoundPlace extends Place {
+  hindi?: string;
+  region: string;
+  population: number | null;
+}
+
 /** The actual number behind a rating, used to draw the view. Null when nothing gives a distance. */
 export interface Evidence {
   visibilityM: number;
   from: "now" | "lastNight" | "forecast";
 }
+
+/** Why a stretch got its rating, kept as facts so it can be told in either language. See reasonText. */
+export type Reason =
+  | { kind: "forecastVisibility"; visibilityM: number }
+  | { kind: "forecastHumidity"; pct: number }
+  | { kind: "reported" | "alreadyFoggy"; reading: PlaceReading }
+  | { kind: "dayEarlier" | "noFogDayEarlier"; reading: PlaceReading; sameHour: boolean }
+  | { kind: "farReading"; km: number }
+  | { kind: "someMissing" | "forecastMissing" | "nobodyReporting" };
 
 /** Longitude first, like GeoJSON. */
 export type LonLat = [number, number];
@@ -21,6 +40,18 @@ export interface TripRequest {
   via?: Place[];
   /** ISO 8601, UTC. */
   departAt: string;
+}
+
+/** A trip read from someone's own words, for them to check before we plan it. Null means they didn't say. */
+export interface TripDraft {
+  origin: FoundPlace | null;
+  via: FoundPlace | null;
+  destination: FoundPlace | null;
+  departAt: string | null;
+  /** Why we couldn't use the time they gave. */
+  timeProblem: Words | null;
+  /** Stops beyond the one the form has room for. */
+  leftOut: string[];
 }
 
 export interface Reading {
@@ -48,6 +79,7 @@ export interface Route {
 export interface PointForecast {
   times: string[];
   visibilityM: (number | null)[];
+  /** Average of two forecasts. Null when either is missing, so a gap never looks dry. */
   humidityPct: (number | null)[];
 }
 
@@ -58,7 +90,7 @@ export interface Stretch {
   mid: { lat: number; lon: number };
   arriveAt: string;
   level: Level;
-  reasons: string[];
+  reasons: Reason[];
   evidence: Evidence | null;
   nearestStation: { id: string; city: string; distanceKm: number } | null;
 }
@@ -121,14 +153,14 @@ export interface TripPlan {
   plannedAt: string;
 }
 
-/** What the API returns: the plan, plus whether Telegram alerts are switched on. */
-export type PlanResponse = TripPlan & { alertsAvailable: boolean };
+/** What the API returns: the plan, plus which optional features are switched on. */
+export type PlanResponse = TripPlan & { alertsAvailable: boolean; describeAvailable: boolean };
 
 export interface ReplayNight {
   day: string;
-  title: string;
-  note: string;
+  title: Words;
+  note: Words;
   departAt: string;
-  frames: { label: string; asOf: string; plan: TripPlan }[];
+  frames: { label: Words; asOf: string; plan: TripPlan }[];
   observed: { city: string; readings: { at: string; visibilityM: number | null }[] }[];
 }

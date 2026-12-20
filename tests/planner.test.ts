@@ -1,15 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulativeKm, sliceByKm } from "../shared/geo";
-import { STATION_BY_ID } from "../shared/stations";
+import { AIRPORT_IDS, STATION_BY_ID } from "../shared/stations";
 import type { LonLat, PointForecast, Reading, Route } from "../shared/types";
 import { handleApi, type ApiDeps } from "../server/http";
 import { buildPlan, parseTripRequest, splitRoad } from "../server/planTrip";
 import { officeVisibility, parseOfficeReports } from "../server/offices";
-import { fetchForecast, parseMetars, parseVisibility } from "../server/providers";
+import { averageHumidity, fetchForecast, fetchReadings, parseMetars, parseVisibility } from "../server/providers";
 import { fogTimeline } from "../server/fogNow";
 import { stopsAlong } from "../server/stops";
 import { collect, currentReadings } from "../server/readings";
 import { memoryStore, type SavedTrip } from "../server/store";
+import { reasonText } from "../shared/reasons";
 import { decideAlert, watchTrips } from "../server/watch";
 
 const now = "2026-12-19T15:30:00.000Z"; // 9 pm IST
@@ -77,7 +78,7 @@ describe("planner", () => {
     expect(early).toMatchObject({ level: "POSSIBLE", nearestStation: { city: "Rohtak" } });
     const later = plan({ ...all, departAt: "2026-12-20T02:45:00.000Z" }).stretches[0]!;
     expect(later).toMatchObject({ level: "HIGH", evidence: { from: "lastNight", visibilityM: 25 } });
-    expect(later.reasons).toContain("Rohtak weather office had under 50 m at this hour a day earlier");
+    expect(later.reasons.map((r) => reasonText(r, "en"))).toContain("Rohtak weather office had under 50 m at this hour a day earlier");
   });
 
   it("says how much forecast is missing, and suggests nothing on half the facts", () => {
@@ -92,7 +93,7 @@ describe("planner", () => {
 
   it("waits and tries the forecast again before giving up", async () => {
     const busy = () => new Response("{}", { status: 429 });
-    const good = () => Response.json({ hourly: { time: ["2026-12-20T00:00"], visibility: [200], relative_humidity_2m: [99] } });
+    const good = () => Response.json({ hourly: { time: ["2026-12-20T00:00"], visibility_ukmo_seamless: [200], relative_humidity_2m_ukmo_seamless: [99] } });
     const web = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(busy()).mockResolvedValueOnce(busy()).mockResolvedValueOnce(good());
     expect((await fetchForecast([[77, 28]], [0, 0]))[0]!.visibilityM).toEqual([200]);
     web.mockImplementation(async () => busy());
@@ -207,7 +208,7 @@ describe("alerts", () => {
   const trip: SavedTrip = {
     tripId: "a".repeat(24),
     request: { origin: { name: "Delhi", lat: 28.5, lon: 77.1 }, destination: { name: "Panipat", lat: 29.4, lon: 77.1 }, departAt },
-    route, forecast: null, chatId: 7, lastLevel: "NO_SIGNS", lastAlertAt: now, remindedAt: null, status: "watching", expiresAt: 0,
+    lang: "en", route, forecast: null, chatId: 7, lastLevel: "NO_SIGNS", lastAlertAt: now, remindedAt: null, status: "watching", expiresAt: 0,
   };
   it("sends on a change, once before leaving, and never after", () => {
     expect(decideAlert(trip, "NOT_SURE", now)).toBeNull();
@@ -249,6 +250,7 @@ describe("API", () => {
       providers: { route: async () => route, forecast: async (p) => p.map(() => forecast(9000, 70)), readings: async () => history(4000) },
       store: memoryStore(),
       telegram: telegram ? { botName: "fog_bot", webhookSecret: "s3cret", send } : null,
+      describer: null,
       now: () => now,
     };
     const post = (path: string, body: unknown, headers = {}) => handleApi({ method: "POST", path, headers, body: JSON.stringify(body) }, api);
@@ -277,5 +279,64 @@ describe("API", () => {
     expect(send.mock.lastCall![1]).toContain("already watching");
     await post("/telegram/webhook", message(1, "/stop"), hook);
     expect(await api.store.watchedTrips()).toEqual([]);
+  });
+});
+
+describe("asking for airport readings", () => {
+  const now = Date.parse("2026-12-19T20:00:00Z") / 1000;
+  /** Like the real service: newest first, two readings an hour, and never more than 400 rows. */
+  const service = (url: string) => {
+    const query = new URL(url).searchParams;
+    const hours = Number(query.get("hours"));
+    const rows = Array.from({ length: hours * 2 }, (_, i) => now - i * 1800).flatMap((obsTime) =>
+      query.get("ids")!.split(",").map((icaoId) => ({ icaoId, obsTime, visib: 1 })),
+    );
+    return Response.json(rows.slice(0, 400));
+  };
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("gets all 30 hours for every airport, though one answer stops at 400 rows", async () => {
+    vi.stubGlobal("fetch", async (url: string) => service(url));
+    const readings = await fetchReadings(30);
+    for (const id of AIRPORT_IDS) expect(readings.filter((r) => r.stationId === id)).toHaveLength(60);
+  });
+  it("keeps the other airports when one request fails, but not when all do", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("VIDP")) throw new Error("down");
+      return service(url);
+    });
+    const ids = new Set((await fetchReadings(3)).map((r) => r.stationId));
+    expect(ids.has("VIDP")).toBe(false);
+    expect(ids.size).toBeGreaterThan(5);
+    vi.stubGlobal("fetch", async () => Promise.reject(new Error("down")));
+    await expect(fetchReadings(3)).rejects.toThrow("down");
+  });
+});
+
+describe("asking for the forecast", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("averages the humidity of both forecasts", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(new URL(url).searchParams.get("models")!);
+      return Response.json({
+        hourly: {
+          time: ["2026-12-19T00:00", "2026-12-19T01:00"],
+          visibility_ukmo_seamless: [400, 9000],
+          visibility_ecmwf_ifs025: [null, null],
+          relative_humidity_2m_ukmo_seamless: [88, 60],
+          relative_humidity_2m_ecmwf_ifs025: [94, null],
+        },
+      });
+    });
+    expect(await fetchForecast([[77.1, 28.6]])).toEqual([
+      { times: ["2026-12-19T00:00:00.000Z", "2026-12-19T01:00:00.000Z"], visibilityM: [400, 9000], humidityPct: [91, null] },
+    ]);
+    expect(asked).toEqual(["ukmo_seamless,ecmwf_ifs025"]);
+  });
+  it("calls humidity missing, not dry, when either forecast is missing", () => {
+    expect(averageHumidity([95, null, 50], [null, 95, 60])).toEqual([null, null, 55]);
+    expect(averageHumidity([95, 96], undefined)).toEqual([null, null]);
   });
 });

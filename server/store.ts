@@ -1,8 +1,11 @@
+import type { Lang } from "../shared/lang";
 import type { Level, PointForecast, Reading, Route, TripRequest } from "../shared/types";
 
 export interface SavedTrip {
   tripId: string;
   request: TripRequest;
+  /** The language to send alerts in. */
+  lang: Lang;
   route: Route;
   forecast: { fetchedAt: string; points: (PointForecast | null)[] } | null;
   chatId: number | null;
@@ -22,12 +25,15 @@ export interface Store {
   updateWatched(trip: SavedTrip): Promise<void>;
   getTrip(tripId: string): Promise<SavedTrip | null>;
   watchedTrips(): Promise<SavedTrip[]>;
+  /** Counts one trip description, or says no once the day's limit is used up. */
+  countDescription(day: string, limit: number): Promise<boolean>;
 }
 
 /** For local development and tests. */
 export function memoryStore(): Store {
   const readings = new Map<string, Reading>();
   const trips = new Map<string, SavedTrip>();
+  const descriptions = new Map<string, number>();
   return {
     async putReadings(list) {
       for (const r of list) readings.set(`${r.stationId}|${r.observedAt}`, r);
@@ -46,6 +52,11 @@ export function memoryStore(): Store {
     },
     async watchedTrips() {
       return structuredClone([...trips.values()].filter((t) => t.status === "watching"));
+    },
+    async countDescription(day, limit) {
+      const used = descriptions.get(day) ?? 0;
+      if (used < limit) descriptions.set(day, used + 1);
+      return used < limit;
     },
   };
 }

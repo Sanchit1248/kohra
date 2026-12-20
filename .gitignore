@@ -7,3 +7,6 @@ amplify_outputs*
 !.env.example
 *.log
 .claude
+scripts/training/raw/
+__pycache__/
+scripts/data/geonames

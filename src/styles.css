@@ -16,7 +16,7 @@
   --gap: clamp(16px, 4vw, 32px);
   color: var(--ink);
   background: var(--fog);
-  font-family: "Overpass Variable", "Segoe UI", sans-serif;
+  font-family: "Overpass Variable", "Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI", "Segoe UI", sans-serif;
   font-size: 17px;
   line-height: 1.5;
 }
@@ -43,6 +43,10 @@ nav a[aria-current] { border-color: var(--nh); }
 main { padding-block: clamp(16px, 3vw, 28px) clamp(32px, 6vw, 64px); }
 footer { display: grid; gap: 10px; padding-block: 28px 40px; background: var(--mist); color: var(--ink-soft); font-size: 15px; }
 footer strong { color: var(--ink); }
+.lang { margin-left: auto; min-height: 44px; padding: 2px 12px 0; border: 1px solid #7d8a92; border-radius: 4px; background: none; font-weight: 600; white-space: nowrap; }
+.lang:hover { border-color: var(--nh); }
+/* Hindi has marks above and below the letters. */
+:lang(hi):is(h1, h2, h3, strong) { letter-spacing: 0; line-height: 1.4; }
 
 .primary, .secondary { display: inline-grid; align-items: center; min-height: 48px; padding: 2px 20px 0; border-radius: 4px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .primary { border: 0; background: var(--nh); color: var(--tarmac); }
@@ -63,6 +67,10 @@ footer strong { color: var(--ink); }
 .trip-help button:disabled { color: var(--ink-soft); cursor: progress; }
 .trip-bar p { color: var(--ink-soft); }
 .trip-form { display: grid; gap: 14px; padding-block: 18px; align-items: end; border-bottom: 2px solid var(--line); }
+.describe { display: grid; gap: 10px 14px; align-items: end; justify-items: start; padding-block: 18px; border-bottom: 1px solid var(--edge); }
+.describe .field, .describe .note, .describe [role="status"] { width: 100%; }
+.describe [role="status"]:empty { margin-top: -10px; }
+.describe .note { color: var(--ink-soft); font-size: 15px; }
 .field { position: relative; display: grid; gap: 4px; }
 .field label { font-weight: 600; font-size: 15px; }
 .optional { font-weight: 400; color: var(--ink-soft); }
@@ -135,11 +143,14 @@ i[data-level="NO_SIGNS"] { background: var(--none); }
 .stones { display: grid; grid-template-columns: repeat(7, 1fr); gap: clamp(4px, 1.2vw, 14px); align-items: end; padding: 30px clamp(4px, 1.4vw, 16px) 0; border-bottom: 20px solid var(--tarmac); background: var(--mist); }
 .stone { position: relative; display: grid; min-width: 0; padding: 0; border: 2px solid var(--edge); border-bottom: 0; border-radius: 60px 60px 0 0; background: linear-gradient(var(--cap, #e9dcae) var(--cap-height), var(--stone) 0); text-align: center; --cap-height: calc(clamp(14px, 1.8vw, 20px) + clamp(22px, 2.6vw, 30px)); }
 .stone-cap { height: var(--cap-height); padding-top: clamp(14px, 1.8vw, 20px); font-size: clamp(14px, 1.7vw, 19px); font-weight: 700; white-space: nowrap; }
+:lang(hi).stone { --cap-height: calc(clamp(10px, 1.6vw, 18px) + 46px); }
+:lang(hi).stone-cap { padding-top: clamp(10px, 1.6vw, 18px); line-height: 1.25; }
+.stone-cap small { display: block; font-size: 14px; font-weight: 600; }
 .stone-body { display: grid; padding: 9px clamp(4px, 1vw, 12px) 10px; transition: padding 0.18s ease-out; }
 .stone-km { font-size: clamp(19px, 3.2vw, 34px); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stone-text { font-size: 14px; line-height: 1.1; color: var(--ink-soft); }
 .stone-bar { display: flex; height: 9px; margin-top: 8px; }
-.stone-best { position: absolute; top: -25px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; }
+.stone-best { position: absolute; top: -25px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .stone:hover { --cap: #f3d873; }
 .stone[aria-pressed="true"] { --cap: var(--nh); border-color: var(--tarmac); }
 .stone[aria-pressed="true"] .stone-body { padding-bottom: 24px; }
@@ -148,6 +159,20 @@ i[data-level="NO_SIGNS"] { background: var(--none); }
 .key li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .key i { width: 26px; height: 12px; margin-top: -3px; }
 .key span { color: var(--ink-soft); }
+
+/* Other roads, and sending the plan on */
+.roads, .send { display: grid; gap: 12px; align-content: start; justify-items: start; }
+.road-options { display: grid; gap: 10px; width: 100%; padding: 0; list-style: none; }
+.road-options li { display: grid; gap: 6px; padding: 14px 16px 12px; background: var(--mist); border: 2px solid var(--edge); border-radius: 4px; justify-items: start; }
+.road-options li[data-showing] { background: var(--stone); border-color: var(--tarmac); box-shadow: inset 0 5px var(--nh); }
+.road-option-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 19px; }
+.tag { padding: 3px 10px 1px; background: var(--tarmac); color: var(--stone); font-size: 14px; font-weight: 600; border-radius: 3px; }
+.road-bar { display: flex; width: 100%; height: 12px; background: var(--stone); }
+.road-counts { color: var(--ink-soft); font-size: 15px; font-variant-numeric: tabular-nums; }
+.showing { min-height: 48px; display: grid; align-items: center; font-weight: 700; }
+.send-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.send .fine { overflow-wrap: anywhere; }
+.send .fine:empty { display: none; }
 
 .map { position: relative; height: clamp(300px, 52vh, 520px); background: var(--mist); }
 .map-canvas { position: absolute; inset: 0; }
@@ -201,8 +226,14 @@ td[data-fog="fog"] { background: #c3ccd1; }
 .accuracy ul { display: grid; gap: 8px; padding-left: 20px; max-width: 68ch; }
 .maplibregl-popup-content { font: inherit; }
 
-@media (max-width: 420px) { nav a { font-size: 16px; } .brand { font-size: 22px; } }
+@media (max-width: 480px) {
+  header { flex-wrap: wrap; justify-content: space-between; row-gap: 0; padding-top: 6px; }
+  nav { order: 1; width: 100%; justify-content: space-between; }
+  nav a { min-height: 48px; }
+}
 @media (min-width: 620px) {
+  .describe { grid-template-columns: 1fr auto; }
+  .describe .note, .describe [role="status"] { grid-column: 1 / -1; }
   .trip-form { grid-template-columns: 1fr 1fr; }
   .trip-form .primary { grid-column: 1 / -1; justify-self: start; }
   .dash-road { grid-template-columns: auto 1fr; gap: 24px; }

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { formatVisibility } from "../shared/fogRules";
-import { addMs, istClock, istDay } from "../shared/time";
+import { addMs, istDay } from "../shared/time";
 import type { FogNowResponse, FogPlace } from "../shared/types";
 import { fogNow } from "./api";
+import { city, clock, currentLang, say, t, visibility } from "./lang";
 import { LEVELS } from "./levels";
 import { NightSlider } from "./NightSlider";
 import { Windscreen } from "./Windscreen";
@@ -14,15 +14,15 @@ const FOG_M = 1010;
 const SHOWN = 10;
 
 const BANDS = [
-  { level: "HIGH", label: "Dense fog, 200 m or less", weight: 2 },
-  { level: "POSSIBLE", label: "Fog, up to 1 km", weight: 1 },
-  { level: "NO_SIGNS", label: "Over 1 km", weight: 0 },
+  { level: "HIGH", label: { en: "Dense fog, 200 m or less", hi: "घना कोहरा, 200 मीटर या कम" }, weight: 2 },
+  { level: "POSSIBLE", label: { en: "Fog, up to 1 km", hi: "कोहरा, 1 किमी तक" }, weight: 1 },
+  { level: "NO_SIGNS", label: { en: "Over 1 km", hi: "1 किमी से ज़्यादा" }, weight: 0 },
 ] as const;
 const bandOf = (metres: number) => BANDS[metres <= DENSE_M ? 0 : metres <= FOG_M ? 1 : 2]!;
 const SILENT = { color: "#a9b5bc", weight: -1 };
 
-const whole = (metres: number) => (metres >= 10_000 ? "over 10 km" : formatVisibility(metres));
-const about = (metres: number) => (/^(under|over)/.test(whole(metres)) ? whole(metres) : `about ${whole(metres)}`);
+const whole = (metres: number) => (metres >= 10_000 ? t("over 10 km", "10 किमी से ज़्यादा") : visibility(metres));
+const about = (metres: number) => (metres >= 10_000 || metres < 50 ? whole(metres) : t(`about ${whole(metres)}`, `करीब ${whole(metres)} तक`));
 
 /** Opens on now if there is dense fog, otherwise on the foggiest hour of the last day. */
 function openingMark(counts: { dense: number; foggy: number }[]): number {
@@ -96,31 +96,49 @@ export function FogNow() {
       <div className="status error" role="alert">
         <p>{error}</p>
         <button className="secondary" onClick={() => load()}>
-          Try again
+          {t("Try again", "फिर कोशिश करें")}
         </button>
       </div>
     );
   }
-  if (!data) return <p className="status" role="status">Collecting readings from airports and weather offices…</p>;
-  if (data.places.length === 0) return <p className="status">No airport or weather office has reported in the last day. Try again later.</p>;
+  if (!data || data.places.length === 0) {
+    return (
+      <p className="status" role="status">
+        {data
+          ? t(
+              "No airport or weather office has reported in the last day. Try again later.",
+              "पिछले एक दिन में किसी एयरपोर्ट या मौसम केंद्र की रिपोर्ट नहीं आई। थोड़ी देर बाद फिर देखें।",
+            )
+          : t("Collecting readings from airports and weather offices…", "एयरपोर्ट और मौसम केंद्रों की रिपोर्ट ला रहे हैं…")}
+      </p>
+    );
+  }
 
   const at = data.marks[mark]!;
   const isNow = mark === data.marks.length - 1;
   const { foggy, reporting } = counts[mark]!;
-  const when = isNow ? "right now" : `at ${istClock(at)} ${istDay(at) === istDay(data.marks[data.marks.length - 1]!) ? "today" : "yesterday"}`;
+  const isToday = istDay(at) === istDay(data.marks[data.marks.length - 1]!);
+  const when = isNow
+    ? t("right now", "अभी")
+    : t(`at ${clock(at)} ${isToday ? "today" : "yesterday"}`, `${isToday ? "आज" : "कल"} ${clock(at)}`);
   const town = data.places.find((p) => p.id === picked) ?? data.places[0]!;
   const seen = town.seen[mark] ?? null;
-  const reporter = town.kind === "airport" ? "airport" : "weather office";
+  const isAirport = town.kind === "airport";
+  const reportedAt = seen && clock(addMs(at, -seen[1] * 60_000));
 
   return (
     <div className="fog-now">
       <div className="page-intro">
-        <h1>{foggy > 0 ? `Fog in ${foggy} of ${reporting} towns ${when}` : `No fog in the ${reporting} towns reporting ${when}`}</h1>
+        <h1>
+          {foggy > 0
+            ? t(`Fog in ${foggy} of ${reporting} towns ${when}`, `${when} ${reporting} में से ${foggy} शहरों में कोहरा`)
+            : t(`No fog in the ${reporting} towns reporting ${when}`, `${when} रिपोर्ट देने वाले ${reporting} शहरों में कोहरा नहीं`)}
+        </h1>
       </div>
 
       <div className="fog-now-map">
         <Suspense fallback={<div className="map" />}>
-          <StationMap dots={dots} selected={town.id} onPick={setPicked} />
+          <StationMap key={currentLang()} dots={dots} selected={town.id} onPick={setPicked} />
         </Suspense>
         <NightSlider marks={data.marks} counts={counts} mark={mark} onMove={setMark} />
       </div>
@@ -130,18 +148,32 @@ export function FogNow() {
           <Windscreen
             visibilityM={seen && seen[0]}
             at={at}
-            label={seen ? `Illustration of a road where you can see ${about(seen[0])}` : "No report, so no picture"}
+            label={
+              seen
+                ? t(`Illustration of a road where you can see ${about(seen[0])}`, `ऐसी सड़क की तस्वीर जहाँ ${about(seen[0])} दिखता है`)
+                : t("No report, so no picture", "रिपोर्ट नहीं है, इसलिए तस्वीर भी नहीं")
+            }
           />
         </div>
         <div className="dash">
           <div className="dash-read">
-            <span className="dash-time">{istClock(at)}</span>
+            <span className="dash-time">{clock(at)}</span>
             <div className="dash-text" data-level={seen ? bandOf(seen[0]).level : "NOT_SURE"}>
-              <strong>{town.city}</strong>
-              <p>{seen ? `People could see ${about(seen[0])}.` : `No report from the ${reporter} around this time.`}</p>
+              <strong>{city(town.city)}</strong>
+              <p>
+                {seen
+                  ? t(`People could see ${about(seen[0])}.`, `लोगों को ${about(seen[0])} दिख रहा था।`)
+                  : t(
+                      `No report from the ${isAirport ? "airport" : "weather office"} around this time.`,
+                      `इस समय के आसपास ${isAirport ? "एयरपोर्ट" : "मौसम केंद्र"} की कोई रिपोर्ट नहीं है।`,
+                    )}
+              </p>
               {seen && (
                 <p className="dash-why">
-                  {reporter === "airport" ? "Airport" : "Weather office"} report from {istClock(addMs(at, -seen[1] * 60_000))}. The road may differ.
+                  {t(
+                    `${isAirport ? "Airport" : "Weather office"} report from ${reportedAt}. The road may differ.`,
+                    `${isAirport ? "एयरपोर्ट" : "मौसम केंद्र"} की ${reportedAt} की रिपोर्ट। सड़क पर हाल अलग हो सकता है।`,
+                  )}
                 </p>
               )}
             </div>
@@ -150,19 +182,19 @@ export function FogNow() {
       </div>
 
       <div className="road-wrap">
-        <ul className="key" aria-label="What the colours mean">
+        <ul className="key" aria-label={t("What the colours mean", "रंगों का मतलब")}>
           {BANDS.map(({ level, label }) => (
             <li key={level}>
               <i data-level={level} aria-hidden="true" />
-              {label}
+              {say(label)}
             </li>
           ))}
           <li>
             <i className="silent" aria-hidden="true" />
-            No report then
+            {t("No report then", "उस समय रिपोर्ट नहीं")}
           </li>
         </ul>
-        <h2 className="small">Lowest {when}</h2>
+        <h2 className="small">{t(`Lowest ${when}`, `${when} सबसे कम कहाँ दिख रहा था`)}</h2>
         <ol className="road">
           {rows.slice(0, all ? undefined : SHOWN).map((row) => {
             const [metres] = row.seen[mark]!;
@@ -170,7 +202,7 @@ export function FogNow() {
               <li key={row.id} data-level={bandOf(metres).level}>
                 <button aria-current={row.id === town.id ? "location" : undefined} onClick={() => setPicked(row.id)}>
                   <span className="road-head">
-                    <strong>{row.city}</strong>
+                    <strong>{city(row.city)}</strong>
                     <span>{whole(metres)}</span>
                   </span>
                 </button>
@@ -180,12 +212,14 @@ export function FogNow() {
         </ol>
         {rows.length > SHOWN && (
           <button className="secondary" onClick={() => setAll(!all)}>
-            {all ? "Show fewer" : `Show all ${rows.length}`}
+            {all ? t("Show fewer", "कम दिखाएँ") : t(`Show all ${rows.length}`, `सभी ${rows.length} दिखाएँ`)}
           </button>
         )}
         <p className="fine">
-          Measured by airports and government weather offices. Many offices report only every 3 hours, and some not at night, so a reading can be up
-          to 3 and a half hours old.
+          {t(
+            "Measured by airports and government weather offices. Many offices report only every 3 hours, and some not at night, so a reading can be up to 3 and a half hours old.",
+            "यह दृश्यता एयरपोर्ट और सरकारी मौसम केंद्र नापते हैं। कई केंद्र हर 3 घंटे में ही रिपोर्ट देते हैं और कुछ रात में नहीं देते, इसलिए रिपोर्ट साढ़े 3 घंटे तक पुरानी हो सकती है।",
+          )}
         </p>
       </div>
     </div>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { formatVisibility } from "../shared/fogRules";
-import { istClock } from "../shared/time";
+import { reasonSentences } from "../shared/reasons";
 import type { Stretch } from "../shared/types";
-import { LEVELS } from "./levels";
+import { city, clock, currentLang, t, visibility } from "./lang";
+import { levelName } from "./levels";
 import { Mirror } from "./Mirror";
 import { Windscreen } from "./Windscreen";
 
@@ -74,25 +74,28 @@ export function Drive({ stretches, total, km, sides, active, stops, onMove }: Pr
               at={side.at}
               travelled={km}
               kmLeft={Math.round(total - km)}
-              label={`Illustration of the road ahead if you leave at ${istClock(side.departAt)}. ${views[i]!.title}`}
+              label={`${t(
+                `Illustration of the road ahead if you leave at ${clock(side.departAt)}.`,
+                `${clock(side.departAt)} निकलने पर आगे की सड़क की तस्वीर।`,
+              )} ${views[i]!.title}`}
             />
             {split && (
               <p className="half-tag" data-active={i === active}>
-                <strong>Leave {istClock(side.departAt)}</strong>
+                <strong>{t(`Leave ${clock(side.departAt)}`, `${clock(side.departAt)} निकलें`)}</strong>
                 {views[i]!.short}
               </p>
             )}
           </div>
         ))}
-        {!split && view.visibilityM === null && <p className="glass-note">No reading for this stretch</p>}
+        {!split && view.visibilityM === null && <p className="glass-note">{t("No reading for this stretch", "इस हिस्से की कोई रिपोर्ट नहीं")}</p>}
       </div>
       <Mirror glass={glass} visibilityM={view.visibilityM} at={at} level={stretch.level} />
 
       <div className="dash">
         <div className="dash-read">
-          <span className="dash-time">{istClock(roundToMinutes(at, 5))}</span>
+          <span className="dash-time">{clock(roundToMinutes(at, 5))}</span>
           <div className="dash-text" data-level={stretch.level}>
-            <strong>{LEVELS[stretch.level].label}</strong>
+            <strong>{levelName(stretch.level)}</strong>
             <p>{view.title}</p>
             <p className="dash-why">{view.why}</p>
           </div>
@@ -102,7 +105,7 @@ export function Drive({ stretches, total, km, sides, active, stops, onMove }: Pr
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d={playing ? "M3 2h4v12H3z M9 2h4v12H9z" : "M3 1.5v13L14 8z"} />
             </svg>
-            {playing ? "Pause" : "Drive it"}
+            {playing ? t("Pause", "रोकें") : t("Drive it", "चलाकर देखें")}
           </button>
           <div className="slider">
             <div className="strip" aria-hidden="true">
@@ -116,8 +119,8 @@ export function Drive({ stretches, total, km, sides, active, stops, onMove }: Pr
               max={total}
               step={1}
               value={Math.round(km)}
-              aria-label="Where you are on the road"
-              aria-valuetext={`${Math.round(km)} of ${total} km, ${istClock(at)}, ${LEVELS[stretch.level].label}`}
+              aria-label={t("Where you are on the road", "आप सड़क पर कहाँ हैं")}
+              aria-valuetext={`${t(`${Math.round(km)} of ${total} km`, `${total} में से ${Math.round(km)} किमी`)}, ${clock(at)}, ${levelName(stretch.level)}`}
               onChange={(e) => {
                 setPlaying(false);
                 onMove(Number(e.target.value));
@@ -126,7 +129,7 @@ export function Drive({ stretches, total, km, sides, active, stops, onMove }: Pr
             <div className="slider-stops" aria-hidden="true">
               {stops.map((s) => (
                 <span key={`${s.name}${s.km}`} style={{ left: `${(100 * s.km) / total}%` }}>
-                  {s.name}
+                  {city(s.name)}
                 </span>
               ))}
             </div>
@@ -139,18 +142,31 @@ export function Drive({ stretches, total, km, sides, active, stops, onMove }: Pr
 
 /** What the picture shows and what it is based on. The numbers come from evidence, not a prediction. */
 function viewOf({ level, evidence, reasons }: Stretch): { visibilityM: number | null; title: string; short: string; why: string } {
-  const why = `${reasons.join(". ")}.`;
-  if (level === "NOT_SURE") return { visibilityM: null, title: "We can't tell how far you'd see.", short: "Can't tell", why };
+  const why = reasonSentences(reasons, currentLang());
+  if (level === "NOT_SURE") {
+    const title = t("We can't tell how far you'd see.", "कितनी दूर तक दिखेगा, हम नहीं बता सकते।");
+    return { visibilityM: null, title, short: t("Can't tell", "पता नहीं"), why };
+  }
   if (!evidence) {
     // Damp air alone gives no distance, so the picture is only an example.
     const example = level === "HIGH" ? 300 : 800;
-    return { visibilityM: example, title: `Drawn at ${formatVisibility(example)}, as an example.`, short: "Damp air", why };
+    const title = t(`Drawn at ${visibility(example)}, as an example.`, `यह तस्वीर ${visibility(example)} मानकर बनी है, सिर्फ़ उदाहरण के लिए।`);
+    return { visibilityM: example, title, short: t("Damp air", "नम हवा"), why };
   }
-  const seen = formatVisibility(evidence.visibilityM);
-  const distance = evidence.visibilityM > 5000 ? "You'd see a long way" : seen.startsWith("under") ? `You'd see ${seen}` : `You'd see about ${seen}`;
-  const basis = { now: "if it stays as it is now", lastNight: "if it's like a day earlier", forecast: "if the forecast is right" }[evidence.from];
-  const short = evidence.visibilityM > 5000 ? "Over 5 km" : seen.startsWith("under") ? "Under 50 m" : `About ${seen}`;
-  return { visibilityM: evidence.visibilityM, title: `${distance}, ${basis}.`, short, why };
+  const { visibilityM, from } = evidence;
+  const seen = visibility(visibilityM);
+  const basis = {
+    now: t("if it stays as it is now", "हाल अभी जैसा रहा"),
+    lastNight: t("if it's like a day earlier", "हाल एक दिन पहले जैसा रहा"),
+    forecast: t("if the forecast is right", "पूर्वानुमान सही रहा"),
+  }[from];
+  const [distance, short] =
+    visibilityM > 5000
+      ? [t("You'd see a long way", "काफ़ी दूर तक दिखेगा"), t("Over 5 km", "5 किमी से ज़्यादा")]
+      : visibilityM < 50
+        ? [t(`You'd see ${seen}`, `${seen} दिखेगा`), t("Under 50 m", seen)]
+        : [t(`You'd see about ${seen}`, `करीब ${seen} तक दिखेगा`), t(`About ${seen}`, `करीब ${seen}`)];
+  return { visibilityM, title: t(`${distance}, ${basis}.`, `${basis} तो ${distance}।`), short, why };
 }
 
 function roundToMinutes(iso: string, minutes: number): string {

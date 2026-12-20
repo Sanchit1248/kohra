@@ -1,6 +1,7 @@
 /** Plans the demo trip with live data: npx tsx scripts/tryTrip.ts */
 import { planTrip } from "../server/planTrip";
 import { fetchForecast, fetchReadings, routeWithOsrm } from "../server/providers";
+import { reasonSentences } from "../shared/reasons";
 import { istClock } from "../shared/time";
 
 const now = new Date().toISOString();
@@ -17,5 +18,5 @@ const plan = await planTrip(
 );
 console.log(plan.distanceKm, "km", plan.durationMin, "min", plan.geometry.length, "points", JSON.stringify(plan).length, "bytes", plan.dataUpdatedAt);
 for (const o of plan.options) console.log(istClock(o.departAt), o.summary);
-for (const s of plan.stretches) console.log(`${s.fromKm}-${s.toKm}`, istClock(s.arriveAt), s.level, s.nearestStation?.city, s.nearestStation?.distanceKm, s.reasons.join(" | "));
+for (const s of plan.stretches) console.log(`${s.fromKm}-${s.toKm}`, istClock(s.arriveAt), s.level, s.nearestStation?.city, s.nearestStation?.distanceKm, reasonSentences(s.reasons, "en"));
 console.log("suggestion", plan.suggestion);

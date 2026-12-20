@@ -19,7 +19,7 @@ Enter any road trip in north India. Kohra works out when you'd reach each 20 km 
 
 Our fog sensors are 24 airports and 72 government weather offices that already publish how far people can see. Fixed rules combine those readings with the forecast, so every warning comes with its reason. We never call a road safe, and when we don't have enough data we say "not sure".
 
-**Does it work?** We ran the same rules on last winter's data. At six airports, the evening-before check warned about 93% of dense-fog hours. At eight weather offices it warned about 87% of dense-fog reports, against 51% using the forecast alone. About a third of those weather office warnings were false alarms. This is one winter, we chose the rules using that same winter, and we haven't been able to measure fog on the highways themselves.
+**Does it work?** We ran the same rules on last winter's data. At six airports, the evening-before check warned about 97% of dense-fog hours. At eight weather offices it warned about 95% of dense-fog reports, against 82% using the forecasts alone. The price is false alarms: more than a third of those weather office warnings were wrong. This is one winter, we chose the rules using that same winter, and we haven't been able to measure fog on the highways themselves.
 
 ## Where AWS fits
 
@@ -41,4 +41,4 @@ Telegram alerts, so your phone tells you if the risk changes overnight. The code
 
 ## Data
 
-Open-Meteo (UK Met Office model), Aviation Weather Center, Iowa Environmental Mesonet, Indian weather office reports through Ogimet, OpenStreetMap and OpenFreeMap.
+Open-Meteo (UK Met Office and European ECMWF models), Aviation Weather Center, Iowa Environmental Mesonet, Indian weather office reports through Ogimet, OpenStreetMap and OpenFreeMap.

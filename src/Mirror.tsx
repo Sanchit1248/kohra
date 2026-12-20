@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
-import { istClock } from "../shared/time";
 import type { Level } from "../shared/types";
-import { LEVELS } from "./levels";
+import { clock, t } from "./lang";
+import { levelName } from "./levels";
 import { Windscreen } from "./Windscreen";
 
 interface Props {
@@ -41,11 +41,18 @@ export function Mirror({ glass, visibilityM, at, level }: Props) {
   };
 
   return (
-    <button className="mirror" data-shown={shown} tabIndex={shown ? 0 : -1} aria-hidden={!shown} aria-label={`${istClock(at)}, ${LEVELS[level].label}. Back to the windscreen`} onClick={back}>
+    <button
+      className="mirror"
+      data-shown={shown}
+      tabIndex={shown ? 0 : -1}
+      aria-hidden={!shown}
+      aria-label={`${clock(at)}, ${levelName(level)}${t(". Back to the windscreen", "। वापस शीशे पर जाएँ")}`}
+      onClick={back}
+    >
       <span className="mirror-glass">{used && <Windscreen visibilityM={visibilityM} at={at} label="" />}</span>
       <span className="mirror-text" data-level={level}>
-        <span>{istClock(at)}</span>
-        <strong>{LEVELS[level].label}</strong>
+        <span>{clock(at)}</span>
+        <strong>{levelName(level)}</strong>
       </span>
     </button>
   );

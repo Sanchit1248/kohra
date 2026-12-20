@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LngLatBounds, type GeoJSONSource, type Map as MapLibre } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
+import { t } from "./lang";
 import { createMap } from "./mapBase";
 
 export interface Dot {
@@ -98,9 +99,9 @@ export function StationMap({ dots, selected, onPick }: Props) {
   return (
     <div className="map">
       {failed ? (
-        <p className="map-failed">The map can't be drawn on this device. The list has the same information.</p>
+        <p className="map-failed">{t("The map can't be drawn on this device. The list has the same information.", "इस डिवाइस पर नक्शा नहीं बन पाया। सूची में यही जानकारी है।")}</p>
       ) : (
-        <div ref={box} className="map-canvas" role="region" aria-label="Map of how far people can see in each town" />
+        <div ref={box} className="map-canvas" role="region" aria-label={t("Map of how far people can see in each town", "हर शहर में कितनी दूर तक दिख रहा है, इसका नक्शा")} />
       )}
     </div>
   );

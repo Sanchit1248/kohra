@@ -11,9 +11,12 @@
     "score": "tsx scripts/score.ts",
     "score:offices": "tsx scripts/scoreOffices.ts",
     "stops": "tsx scripts/buildStops.ts",
-    "replay": "tsx scripts/buildReplay.ts"
+    "replay": "tsx scripts/buildReplay.ts",
+    "towns": "tsx scripts/buildTowns.ts"
   },
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "^1.4.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@aws-sdk/client-dynamodb": "^3.1194.0",
     "@aws-sdk/client-geo-routes": "^3.1194.0",
     "@aws-sdk/client-lambda": "^3.1194.0",

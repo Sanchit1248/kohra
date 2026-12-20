@@ -1,0 +1,118 @@
+station,kind,name,lat,lon,cell
+42056,ground,Jammu,32.667,74.833,42056
+42071,ground,Amritsar,31.71,74.797,42071
+42077,ground,Una,31.467,76.267,42077
+42099,ground,Ludhiana,30.867,75.933,42099
+42101,ground,Patiala,30.333,76.467,42101
+42103,ground,Ambala,30.383,76.767,42103
+42105,ground,Chandigarh(Iafb),30.733,76.883,42105
+42123,ground,Ganganagar,29.917,73.917,42123
+42131,ground,Hisar,29.179,75.755,42131
+42137,ground,Karnal,29.7,77.033,42137
+42139,ground,Meerut,29.017,77.717,42139
+42143,ground,Najibabad,29.617,78.383,42143
+42148,ground,Pantnagar,29.033,79.467,42148
+42165,ground,Bikaner,28.0,73.3,42165
+42170,ground,Churu,28.25,74.917,42170
+42174,ground,Pilani,28.333,75.583,42174
+42176,ground,Rohtak,28.833,76.583,42176
+42181,ground,Indira Gandhi Intl,28.567,77.103,42181
+42182,ground,Safdarjung,28.585,77.206,42182
+42183,ground,Bulandshahr,28.4,77.867,42183
+42187,ground,Moradabad,28.833,78.75,42187
+42189,ground,Bareilly,28.422,79.451,42189
+42249,ground,Sikar,27.617,75.133,42249
+42255,ground,Alwar,27.5,76.583,42255
+42260,ground,Agra,27.156,77.961,42260
+42262,ground,Aligarh,27.883,78.067,42262
+42266,ground,Shahjahanpur,27.883,79.9,42266
+42270,ground,Kheri,27.9,80.8,42270
+42271,ground,Hardoi,27.383,80.167,42271
+42273,ground,Bahraich,27.567,81.6,42273
+42279,ground,Basti,26.8,82.733,42279
+42339,ground,Jodhpur,26.251,73.049,42339
+42343,ground,Ajmer,26.45,74.617,42343
+42348,ground,Jaipur,26.824,75.812,42348
+42354,ground,Dholpur,26.667,77.833,42354
+42361,ground,Gwalior,26.293,78.228,42361
+42364,ground,Etawah,26.921,79.062,42364
+42367,ground,Kanpur Chakeri,26.404,80.41,42367
+42369,ground,Lucknow / Chaudhary Charan Singh Intl,26.761,80.889,42369
+42372,ground,Fursatganj Airport,26.25,81.383,42372
+42374,ground,Ayodha,26.748,82.163,42374
+42379,ground,Gorakhpur,26.74,83.45,42379
+42383,ground,Motihari,26.667,84.917,42383
+42387,ground,Muzaffarpur,26.117,85.4,42387
+42391,ground,Darbhanga,26.167,85.9,42391
+42393,ground,Supaul,26.133,86.583,42393
+42395,ground,Forbesganj,26.3,87.267,42395
+42398,ground,Bagdogra,26.681,88.329,42398
+42441,ground,Erinpura /Jawai Dam Site,25.083,73.083,42441
+42447,ground,Bhilwara,25.35,74.633,42447
+42452,ground,Kota,25.16,75.846,42452
+42456,ground,Sheopur,25.667,76.683,42456
+42459,ground,Shivpuri,25.333,77.65,42459
+42460,ground,Datia,25.667,78.467,42460
+42463,ground,Jhansi,25.491,78.558,42463
+42467,ground,Nowgong,25.067,79.45,42467
+42468,ground,Orai,25.983,79.5,42468
+42469,ground,Hamirpur,25.95,80.15,42469
+42471,ground,Fatehpur,25.933,80.833,42471
+42473,ground,Banda,25.467,80.367,42473
+42475,ground,Allahabad Arpt,25.44,81.734,42475
+42479,ground,Lal Bahadur Shastri Varanasi Intl,25.45,82.867,42479
+42482,ground,Ghazipur,25.4,83.55,42482
+42483,ground,Varanasi,25.3,83.017,42483
+42488,ground,Chapra,25.783,84.733,42488
+42492,ground,Jai Prakash Narayan Intl Patna,25.591,85.088,42492
+42498,ground,Bhagalpur,25.233,86.95,42498
+42500,ground,Purnea,25.267,87.467,42500
+42503,ground,Malda,25.033,88.133,42503
+42542,ground,Udaipur / Maharana Pratap,24.618,73.896,42542
+42546,ground,Chittorgarh,24.883,74.633,42546
+42557,ground,Rajgarh,24.0,76.717,42557
+42559,ground,Guna,24.65,77.317,42559
+42562,ground,Tikamgarh,24.767,78.833,42562
+42567,ground,Khajuraho,24.983,79.917,42567
+42570,ground,Panna,24.717,80.167,42570
+42571,ground,Satna,24.567,80.833,42571
+42574,ground,Rewa,24.533,81.3,42574
+42577,ground,Sidhi,24.417,81.867,42577
+42587,ground,Daltonganj,24.05,84.067,42587
+42588,ground,Dehri,24.917,84.183,42588
+42591,ground,Gaya,24.744,84.951,42591
+42603,ground,Berhampore,24.133,88.267,42603
+42671,ground,Sagar,23.85,78.75,42671
+42674,ground,Damoh,23.833,79.45,42674
+42679,ground,Umaria,23.533,80.883,42679
+42708,ground,Shanti Niketan,23.65,87.7,42708
+VAUD,airport,Udaipur,24.6177,73.8961,42542
+VEAB,airport,Allahabad Bamrauli AFS,25.44,81.734,42475
+VEBD,airport,Baghdogra,26.6333,88.3167,42398
+VEBN,airport,Varanasi,25.4524,82.8593,42479
+VECT,airport,Chitrakoot,25.1677,80.9358,VECT
+VEGK,airport,Gorakhpur,26.74,83.451,VEGK
+VEGY,airport,Gaya,24.7443,84.9512,42591
+VEKI,airport,Kushinagar,26.776,83.889,VEKI
+VEKO,airport,Unknown,24.83,86.49,VEKO
+VEPT,airport,Patina,25.5913,85.088,42492
+VERB,airport,Fursatganj,26.25,81.3667,42372
+VERW,airport,Rewa,24.5035,81.223,VERW
+VIAG,airport,Agra,27.1558,77.9609,42260
+VIAR,airport,Amritsar,31.707,74.801,VIAR
+VIBY,airport,Bareilly,28.3667,79.4,VIBY
+VICG,airport,Chandigarh,30.6766,76.7893,VICG
+VIDD,airport,Delhi,28.5833,77.2107,42182
+VIDN,airport,Dehra Dun,30.1897,78.1803,VIDN
+VIDP,airport,Delhi,28.5667,77.1167,42181
+VIGG,airport,Kangra,32.1651,76.2634,VIGG
+VIGR,airport,Gwalior,26.293,78.228,VIGR
+VIJO,airport,Jodhpur,26.3,73.0167,VIJO
+VIJP,airport,Jaipur,26.8242,75.8122,42348
+VIJU,airport,Jammu,32.6891,74.8374,42056
+VIKG,airport,Kishangarh,26.6014,74.8142,VIKG
+VIKO,airport,Kota,25.1602,75.8456,42452
+VILD,airport,Ludhiaha,30.8547,75.9526,42099
+VILK,airport,Lucknow,26.7606,80.8893,42369
+VIPT,airport,Nainital,29.0334,79.4737,42148
+VISP,airport,Saharanpur Sarsawa AFS,29.9939,77.4253,VISP

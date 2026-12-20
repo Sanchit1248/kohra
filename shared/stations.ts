@@ -117,6 +117,3 @@ export const STATIONS: Station[] = [
 export const AIRPORT_IDS = AIRPORTS.map((s) => s.id);
 export const OFFICE_IDS = new Set(OFFICES.map((s) => s.id));
 export const STATION_BY_ID = new Map(STATIONS.map((s) => [s.id, s]));
-
-/** "Agra airport" or "Bareilly weather office". */
-export const stationName = ({ city, kind }: Station) => `${city} ${kind === "airport" ? "airport" : "weather office"}`;

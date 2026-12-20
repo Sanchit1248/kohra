@@ -1,7 +1,9 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { hoursBetween, istClock, istDay } from "../shared/time";
-import type { Place, TripRequest } from "../shared/types";
-import { PlaceInput } from "./PlaceInput";
+import type { Place, TripDraft, TripRequest } from "../shared/types";
+import { DescribeTrip } from "./DescribeTrip";
+import { clock, currentLang, t } from "./lang";
+import { PlaceInput, toPlace } from "./PlaceInput";
 
 const HALF_HOUR = 1_800_000;
 
@@ -13,7 +15,7 @@ function departureTimes(): string[] {
 
 /** 5 am if it's in range, since that's when fog trips go wrong. */
 function usualDeparture(times: string[]): string {
-  return times.find((t) => istClock(t) === "5 am") ?? times[2]!;
+  return times.find((time) => istClock(time) === "5 am") ?? times[2]!;
 }
 
 const DEMO = {
@@ -36,20 +38,33 @@ export function withUsableTime(trip: TripRequest): { trip: TripRequest; moved: b
 interface Props {
   initial: TripRequest;
   busy: boolean;
+  canDescribe: boolean;
   onPlan(trip: TripRequest): void;
 }
 
-export function TripForm({ initial, busy, onPlan }: Props) {
-  const times = useMemo(() => [...new Set([...departureTimes(), initial.departAt])].sort(), [initial.departAt]);
+export function TripForm({ initial, busy, canDescribe, onPlan }: Props) {
+  const times = useMemo(departureTimes, []);
   const [origin, setOrigin] = useState<Place | null>(initial.origin);
   const [via, setVia] = useState<Place | null>(initial.via?.[0] ?? null);
   const [destination, setDestination] = useState<Place | null>(initial.destination);
   const [departAt, setDepartAt] = useState(initial.departAt);
   const [error, setError] = useState("");
   const [locating, setLocating] = useState(false);
-  // The place boxes keep their own text, so replace them when we fill them in.
+  // The place boxes keep their own text, so replace them when we fill them in or the language changes.
   const [filled, setFilled] = useState(0);
+  const boxes = `${filled}${currentLang()}`;
   const today = istDay(new Date().toISOString());
+  /** A described trip can leave a little later than the list goes. */
+  const choices = times.includes(departAt) ? times : [...times, departAt].sort();
+
+  const fill = (draft: TripDraft) => {
+    setOrigin(draft.origin && toPlace(draft.origin));
+    setVia(draft.via && toPlace(draft.via));
+    setDestination(draft.destination && toPlace(draft.destination));
+    if (draft.departAt) setDepartAt(draft.departAt);
+    setError("");
+    setFilled(filled + 1);
+  };
 
   const swap = () => {
     setOrigin(destination);
@@ -68,7 +83,7 @@ export function TripForm({ initial, busy, onPlan }: Props) {
         setLocating(false);
       },
       () => {
-        setError("We couldn't get your location. Type your town instead.");
+        setError(t("We couldn't get your location. Type your town instead.", "आपकी जगह पता नहीं चल पाई। अपने शहर का नाम लिखें।"));
         setLocating(false);
       },
       { timeout: 10_000, maximumAge: 600_000 },
@@ -78,7 +93,12 @@ export function TripForm({ initial, busy, onPlan }: Props) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!origin || !destination) {
-      setError(`Choose ${origin ? "where you're going" : "where you start"} from the list that appears as you type.`);
+      setError(
+        t(
+          `Choose ${origin ? "where you're going" : "where you start"} from the list that appears as you type.`,
+          `लिखते समय जो सूची आती है, उसमें से ${origin ? "मंज़िल" : "शुरुआत की जगह"} चुनें।`,
+        ),
+      );
       return;
     }
     setError("");
@@ -86,38 +106,41 @@ export function TripForm({ initial, busy, onPlan }: Props) {
   };
 
   return (
-    <form className="trip-form" onSubmit={submit} noValidate>
-      <div className="trip-help">
-        {"geolocation" in navigator && (
-          <button type="button" onClick={locate} disabled={locating}>
-            {locating ? "Finding you…" : "Start from my location"}
+    <>
+      {canDescribe && <DescribeTrip onDraft={fill} />}
+      <form className="trip-form" onSubmit={submit} noValidate>
+        <div className="trip-help">
+          {"geolocation" in navigator && (
+            <button type="button" onClick={locate} disabled={locating}>
+              {locating ? t("Finding you…", "आपकी जगह ढूँढ रहे हैं…") : t("Start from my location", "मेरी जगह से शुरू करें")}
+            </button>
+          )}
+          <button type="button" onClick={swap}>
+            {t("Swap start and end", "शुरुआत और मंज़िल बदलें")}
           </button>
-        )}
-        <button type="button" onClick={swap}>
-          Swap start and end
+        </div>
+        <PlaceInput key={`from${boxes}`} label={t("From", "कहाँ से")} value={origin} onChange={setOrigin} />
+        <PlaceInput key={`through${boxes}`} label={t("Through", "किस शहर से होकर")} value={via} onChange={setVia} optional />
+        <PlaceInput key={`to${boxes}`} label={t("To", "कहाँ तक")} value={destination} onChange={setDestination} />
+        <div className="field">
+          <label htmlFor="depart">{t("Leaving", "निकलने का समय")}</label>
+          <select id="depart" value={departAt} onChange={(e) => setDepartAt(e.target.value)}>
+            {choices.map((time) => (
+              <option key={time} value={time}>
+                {istDay(time) === today ? t("Today", "आज") : t("Tomorrow", "कल")}, {clock(time)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button className="primary" disabled={busy}>
+          {busy ? t("Checking the road…", "सड़क जाँच रहे हैं…") : t("Check for fog", "कोहरा जाँचें")}
         </button>
-      </div>
-      <PlaceInput key={`from${filled}`} label="From" value={origin} onChange={setOrigin} />
-      <PlaceInput label="Through" value={via} onChange={setVia} optional />
-      <PlaceInput key={`to${filled}`} label="To" value={destination} onChange={setDestination} />
-      <div className="field">
-        <label htmlFor="depart">Leaving</label>
-        <select id="depart" value={departAt} onChange={(e) => setDepartAt(e.target.value)}>
-          {times.map((t) => (
-            <option key={t} value={t}>
-              {istDay(t) === today ? "Today" : "Tomorrow"}, {istClock(t)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <button className="primary" disabled={busy}>
-        {busy ? "Checking the road…" : "Check for fog"}
-      </button>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </>
   );
 }
