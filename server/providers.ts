@@ -1,4 +1,5 @@
 import type { LonLat, Place, PointForecast, Reading, Route } from "../shared/types";
+import type { Words } from "../shared/lang";
 import { AIRPORT_IDS } from "../shared/stations";
 
 export interface Providers {
@@ -11,10 +12,10 @@ export interface Providers {
 /** A problem we can explain to the person using the site. */
 export class UserError extends Error {
   constructor(
-    message: string,
+    readonly words: Words,
     readonly status = 400,
   ) {
-    super(message);
+    super(words.en);
   }
 }
 
@@ -62,15 +63,46 @@ export function parseMetars(rows: unknown): Reading[] {
   return out;
 }
 
+/**
+ * The service stops at 400 rows and silently drops the oldest, which are the "same hour last night" readings we need.
+ * Five airports reporting twice an hour for 30 hours is 300 rows.
+ */
+const AIRPORTS_PER_REQUEST = 5;
+
 export async function fetchReadings(hours = 30): Promise<Reading[]> {
-  const rows = await getJson(`https://aviationweather.gov/api/data/metar?ids=${AIRPORT_IDS.join(",")}&format=json&hours=${hours}`, READINGS_TIMEOUT_MS);
-  return parseMetars(rows);
+  const groups = Array.from({ length: Math.ceil(AIRPORT_IDS.length / AIRPORTS_PER_REQUEST) }, (_, i) =>
+    AIRPORT_IDS.slice(i * AIRPORTS_PER_REQUEST, (i + 1) * AIRPORTS_PER_REQUEST),
+  );
+  const answers = await Promise.allSettled(
+    groups.map((group) => getJson(`https://aviationweather.gov/api/data/metar?ids=${group.join(",")}&format=json&hours=${hours}`, READINGS_TIMEOUT_MS)),
+  );
+  // Some airports are better than none. The rest show as "not sure".
+  const failed = answers.find((a) => a.status === "rejected");
+  if (failed && answers.every((a) => a.status === "rejected")) throw failed.reason;
+  return answers.flatMap((a) => (a.status === "fulfilled" ? parseMetars(a.value) : []));
 }
 
 // ---------- Forecast
 
+type Values = (number | null)[];
+
 interface OpenMeteoPoint {
-  hourly?: { time: string[]; visibility?: (number | null)[]; relative_humidity_2m?: (number | null)[] };
+  hourly?: {
+    time: string[];
+    visibility_ukmo_seamless?: Values;
+    relative_humidity_2m_ukmo_seamless?: Values;
+    relative_humidity_2m_ecmwf_ifs025?: Values;
+  };
+}
+
+/** The UK and European forecasts together beat either alone. Only the UK one gives visibility over India. */
+export const FORECAST_MODELS = "ukmo_seamless,ecmwf_ifs025";
+
+export function averageHumidity(uk: Values = [], ecmwf: Values = []): Values {
+  return uk.map((a, i) => {
+    const b = ecmwf[i] ?? null;
+    return a === null || b === null ? null : (a + b) / 2;
+  });
 }
 
 export async function fetchForecast(points: LonLat[], waitsMs = [700, 1500]): Promise<(PointForecast | null)[]> {
@@ -79,7 +111,7 @@ export async function fetchForecast(points: LonLat[], waitsMs = [700, 1500]): Pr
     latitude: points.map((p) => p[1].toFixed(2)).join(","),
     longitude: points.map((p) => p[0].toFixed(2)).join(","),
     hourly: "visibility,relative_humidity_2m",
-    models: "ukmo_seamless",
+    models: FORECAST_MODELS,
     timezone: "UTC",
     forecast_days: "3",
   });
@@ -90,8 +122,8 @@ export async function fetchForecast(points: LonLat[], waitsMs = [700, 1500]): Pr
     if (!hourly) return null;
     return {
       times: hourly.time.map((t) => new Date(`${t}:00Z`).toISOString()),
-      visibilityM: hourly.visibility ?? [],
-      humidityPct: hourly.relative_humidity_2m ?? [],
+      visibilityM: hourly.visibility_ukmo_seamless ?? [],
+      humidityPct: averageHumidity(hourly.relative_humidity_2m_ukmo_seamless, hourly.relative_humidity_2m_ecmwf_ifs025),
     };
   });
 }
@@ -104,7 +136,15 @@ export async function routeWithOsrm(points: Place[]): Promise<Route> {
     `https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson`,
   )) as { code: string; routes?: { distance: number; duration: number; geometry: { coordinates: LonLat[] } }[] };
   const route = body.routes?.[0];
-  if (body.code !== "Ok" || !route) throw new UserError("We couldn't find a road between those places. Check the spelling, or pick a bigger town nearby.", 422);
+  if (body.code !== "Ok" || !route) {
+    throw new UserError(
+      {
+        en: "We couldn't find a road between those places. Check the spelling, or pick a bigger town nearby.",
+        hi: "इन जगहों के बीच हमें सड़क नहीं मिली। नाम जाँचें, या पास का कोई बड़ा शहर चुनें।",
+      },
+      422,
+    );
+  }
   return {
     distanceKm: route.distance / 1000,
     durationMin: route.duration / 60,

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import type { CalculateRoutesCommandOutput, GeoRoutesClient } from "@aws-sdk/client-geo-routes";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { amazonLocationRoute, toRoute } from "../server/amazonLocation";
-import { packReading, packTrip, unpackReading, unpackTrip } from "../server/dynamo";
+import { dynamoStore, packReading, packTrip, unpackReading, unpackTrip } from "../server/dynamo";
 import { cachedForecast } from "../server/forecastCache";
 import { memoryStore, type SavedTrip } from "../server/store";
 import type { Route } from "../shared/types";
@@ -38,7 +40,7 @@ describe("Amazon Location", () => {
 describe("storage", () => {
   const trip: SavedTrip = {
     tripId: "b".repeat(24), request: { origin: places[0]!, destination: places[2]!, departAt: "2026-12-19T23:30:00.000Z" },
-    route: osrm, forecast: null, chatId: 1, lastLevel: "HIGH", lastAlertAt: null, remindedAt: null, status: "watching", expiresAt: 1,
+    lang: "en", route: osrm, forecast: null, chatId: 1, lastLevel: "HIGH", lastAlertAt: null, remindedAt: null, status: "watching", expiresAt: 1,
   };
   it("packs a trip without losing anything", () => {
     expect(unpackTrip(packTrip(trip))).toEqual(trip);
@@ -55,6 +57,22 @@ describe("storage", () => {
     await store.updateWatched(trip);
     expect((await store.getTrip(trip.tripId))!.status).toBe("stopped");
   });
+  it("stops counting descriptions at the day's limit", async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, "send").mockImplementation(async () => ({}));
+    const store = dynamoStore("readings", "trips");
+    expect(await store.countDescription("2026-12-20", 200)).toBe(true);
+    expect(send.mock.calls[0]![0].input).toMatchObject({
+      Key: { tripId: "descriptions 2026-12-20" },
+      ConditionExpression: "attribute_not_exists(#count) OR #count < :limit",
+      ExpressionAttributeValues: { ":limit": 200, ":expires": Date.parse("2026-12-23") / 1000 },
+    });
+    send.mockImplementation(async () => Promise.reject(new ConditionalCheckFailedException({ message: "full", $metadata: {} })));
+    expect(await store.countDescription("2026-12-20", 200)).toBe(false);
+    send.mockImplementation(async () => Promise.reject(new Error("down")));
+    await expect(store.countDescription("2026-12-20", 200)).rejects.toThrow("down");
+    send.mockRestore();
+  });
+
   it("asks for each forecast point once an hour", async () => {
     let clock = 0;
     const load = vi.fn(async (points: [number, number][]) => points.map((p) => ({ times: [], visibilityM: [p[0]], humidityPct: [] })));

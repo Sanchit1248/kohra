@@ -3,39 +3,39 @@
   "rows": [
     {
       "rule": "evening: fog likely",
-      "denseCaughtPct": 56,
-      "fogCaughtPct": 30,
-      "rightWhenWarnedPct": 90,
-      "denseCaught": 403,
+      "denseCaughtPct": 78,
+      "fogCaughtPct": 48,
+      "rightWhenWarnedPct": 84,
+      "denseCaught": 569,
       "denseTotal": 726,
-      "warnedHours": 804
+      "warnedHours": 1392
     },
     {
       "rule": "evening: likely or possible",
-      "denseCaughtPct": 93,
-      "fogCaughtPct": 75,
-      "rightWhenWarnedPct": 68,
-      "denseCaught": 677,
+      "denseCaughtPct": 97,
+      "fogCaughtPct": 82,
+      "rightWhenWarnedPct": 65,
+      "denseCaught": 704,
       "denseTotal": 726,
-      "warnedHours": 2691
+      "warnedHours": 3064
     },
     {
       "rule": "5 hours before: fog likely",
-      "denseCaughtPct": 83,
-      "fogCaughtPct": 58,
-      "rightWhenWarnedPct": 86,
-      "denseCaught": 601,
+      "denseCaughtPct": 91,
+      "fogCaughtPct": 66,
+      "rightWhenWarnedPct": 81,
+      "denseCaught": 659,
       "denseTotal": 726,
-      "warnedHours": 1657
+      "warnedHours": 1991
     },
     {
       "rule": "5 hours before: likely or possible",
-      "denseCaughtPct": 96,
-      "fogCaughtPct": 86,
-      "rightWhenWarnedPct": 58,
-      "denseCaught": 698,
+      "denseCaughtPct": 99,
+      "fogCaughtPct": 91,
+      "rightWhenWarnedPct": 56,
+      "denseCaught": 716,
       "denseTotal": 726,
-      "warnedHours": 3642
+      "warnedHours": 3980
     },
     {
       "rule": "2 hours before: fog likely",
@@ -49,11 +49,46 @@
     {
       "rule": "2 hours before: likely or possible",
       "denseCaughtPct": 99,
-      "fogCaughtPct": 92,
-      "rightWhenWarnedPct": 66,
-      "denseCaught": 717,
+      "fogCaughtPct": 95,
+      "rightWhenWarnedPct": 63,
+      "denseCaught": 723,
       "denseTotal": 726,
-      "warnedHours": 3383
+      "warnedHours": 3661
+    }
+  ],
+  "forecastOnly": [
+    {
+      "winter": "2024-25",
+      "stations": 34,
+      "mornings": 1181,
+      "dense": 79,
+      "denseCaught": 59,
+      "denseCaughtPct": 75,
+      "rightWhenWarnedPct": 49,
+      "beforeCaughtPct": 41,
+      "beforeRightPct": 57
+    },
+    {
+      "winter": "2025-26",
+      "stations": 36,
+      "mornings": 2517,
+      "dense": 208,
+      "denseCaught": 164,
+      "denseCaughtPct": 79,
+      "rightWhenWarnedPct": 55,
+      "beforeCaughtPct": 37,
+      "beforeRightPct": 55
+    },
+    {
+      "winter": "2026-27",
+      "stations": 57,
+      "mornings": 992,
+      "dense": 34,
+      "denseCaught": 17,
+      "denseCaughtPct": 50,
+      "rightWhenWarnedPct": 39,
+      "beforeCaughtPct": 38,
+      "beforeRightPct": 43
     }
   ]
 }

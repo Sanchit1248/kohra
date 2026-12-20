@@ -1,6 +1,13 @@
 import { useEffect, useId, useState } from "react";
-import type { Place } from "../shared/types";
-import { searchPlaces } from "./api";
+import { regionName } from "../shared/cities";
+import { searchPlaces } from "../shared/places";
+import type { FoundPlace, Place } from "../shared/types";
+import { city, currentLang, t } from "./lang";
+
+/** The place to plan with. A Hindi name is kept only when we know it and can't translate it later. */
+export const toPlace = ({ name, hindi, lat, lon }: FoundPlace): Place => ({ name: city(name) === name ? t(name, hindi ?? name) : name, lat, lon });
+export const shownName = (place: FoundPlace) => city(toPlace(place).name);
+export const shownRegion = (place: FoundPlace) => regionName(place.region, currentLang());
 
 interface Props {
   label: string;
@@ -11,8 +18,8 @@ interface Props {
 
 export function PlaceInput({ label, value, onChange, optional }: Props) {
   const id = useId();
-  const [text, setText] = useState(value?.name ?? "");
-  const [results, setResults] = useState<(Place & { region: string })[]>([]);
+  const [text, setText] = useState(value ? city(value.name) : "");
+  const [results, setResults] = useState<FoundPlace[]>([]);
   const [status, setStatus] = useState<"idle" | "empty" | "failed">("idle");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -40,9 +47,9 @@ export function PlaceInput({ label, value, onChange, optional }: Props) {
     };
   }, [text, open]);
 
-  const choose = (place: Place) => {
-    onChange({ name: place.name, lat: place.lat, lon: place.lon });
-    setText(place.name);
+  const choose = (place: FoundPlace) => {
+    onChange(toPlace(place));
+    setText(shownName(place));
     setOpen(false);
   };
   const showList = open && results.length > 0;
@@ -51,7 +58,7 @@ export function PlaceInput({ label, value, onChange, optional }: Props) {
     <div className="field">
       <label htmlFor={id}>
         {label}
-        {optional && <span className="optional"> (optional)</span>}
+        {optional && <span className="optional"> {t("(optional)", "(ज़रूरी नहीं)")}</span>}
       </label>
       <input
         id={id}
@@ -61,7 +68,7 @@ export function PlaceInput({ label, value, onChange, optional }: Props) {
         aria-activedescendant={showList ? `${id}-${active}` : undefined}
         aria-autocomplete="list"
         autoComplete="off"
-        placeholder="Type a town or city"
+        placeholder={t("Type a town or city", "शहर का नाम लिखें")}
         value={text}
         onFocus={(e) => e.target.select()}
         onChange={(e) => {
@@ -97,13 +104,13 @@ export function PlaceInput({ label, value, onChange, optional }: Props) {
                 choose(place);
               }}
             >
-              {place.name} <span>{place.region}</span>
+              {shownName(place)} <span>{shownRegion(place)}</span>
             </li>
           ))}
         </ul>
       )}
-      {open && status === "empty" && <p className="hint">No town by that name in India. Check the spelling.</p>}
-      {open && status === "failed" && <p className="hint">Place search isn't answering. Try again in a moment.</p>}
+      {open && status === "empty" && <p className="hint">{t("No town by that name in India. Check the spelling.", "भारत में इस नाम का शहर नहीं मिला। वर्तनी जाँचें।")}</p>}
+      {open && status === "failed" && <p className="hint">{t("Place search isn't answering. Try again in a moment.", "शहर की खोज अभी काम नहीं कर रही। थोड़ी देर में फिर कोशिश करें।")}</p>}
     </div>
   );
 }

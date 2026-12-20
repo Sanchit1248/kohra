@@ -1,10 +1,12 @@
-import type { Evidence, Level } from "./types";
-import { hoursBetween, istClock } from "./time";
+import type { Lang } from "./lang";
+import { hoursBetween } from "./time";
+import type { Evidence, Level, Reason, Station } from "./types";
 
 /** Airport readings arrive in miles; 1010 m keeps a rounded "1 km" reading on the foggy side. */
 export const FOG_READING_M = 1010;
 export const FOG_FORECAST_M = 1000;
-export const HUMID_PCT = 95;
+/** Average of two forecasts. It catches more dense fog than one forecast at 95%, most of all where no reading is near; see the README. */
+export const HUMID_PCT = 90;
 /** Guess, not tested: how far a reading can speak for the road. */
 export const NEAR_STATION_KM = 50;
 /** Guess, not tested: how old a reading can be before we stop trusting it. */
@@ -17,12 +19,9 @@ export const SAME_HOUR_H = 0.75;
 export const FOGGY_NOW_WINDOW_H = 6;
 
 export interface PlaceReading {
-  /** "Agra airport" or "Bareilly weather office". */
-  place: string;
+  place: Pick<Station, "city" | "kind">;
   visibilityM: number;
   observedAt: string;
-  /** Weather offices report a range, such as 50 to 200 m, not a number. */
-  rough?: boolean;
 }
 
 export interface FogInput {
@@ -40,7 +39,7 @@ export interface FogInput {
 
 interface Rating {
   level: Level;
-  reasons: string[];
+  reasons: Reason[];
 }
 
 export interface FogResult extends Rating {
@@ -50,21 +49,11 @@ export interface FogResult extends Rating {
 const below = (value: number | null, limit: number) => (value === null ? null : value <= limit);
 
 /** "100 m", "1.8 km". */
-export function formatVisibility(metres: number): string {
-  if (metres < 50) return "under 50 m";
-  if (metres < 950) return `${Math.round(metres / 50) * 50} m`;
-  return `${(metres / 1000).toFixed(1).replace(/\.0$/, "")} km`;
-}
-
-const seenBy = ({ visibilityM, rough }: PlaceReading) => {
-  const text = formatVisibility(visibilityM);
-  return rough && !text.startsWith("under") ? `about ${text}` : text;
-};
-
-/** "at this hour a day earlier", or the real time when the reading was further off. */
-function dayEarlierAt(reading: PlaceReading, arriveAt: string): string {
-  const gap = Math.abs(hoursBetween(reading.observedAt, arriveAt) - 24);
-  return gap <= SAME_HOUR_H ? "at this hour a day earlier" : `at ${istClock(reading.observedAt)} a day earlier`;
+export function formatVisibility(metres: number, lang: Lang = "en"): string {
+  const [m, km] = lang === "hi" ? ["मीटर", "किमी"] : ["m", "km"];
+  if (metres < 50) return lang === "hi" ? "50 मीटर से कम" : "under 50 m";
+  if (metres < 950) return `${Math.round(metres / 50) * 50} ${m}`;
+  return `${(metres / 1000).toFixed(1).replace(/\.0$/, "")} ${km}`;
 }
 
 /**
@@ -112,10 +101,12 @@ function rate(input: FogInput): Rating {
   const humid = input.forecastHumidityPct === null ? null : input.forecastHumidityPct >= HUMID_PCT;
   const foggyDayEarlier = near ? below(dayEarlier?.visibilityM ?? null, FOG_READING_M) : null;
 
-  const signals: string[] = [];
-  if (forecastFog) signals.push(`Forecast visibility is ${formatVisibility(input.forecastVisibilityM!)}`);
-  if (humid) signals.push(`Forecast humidity is ${Math.round(input.forecastHumidityPct!)}%`);
-  if (foggyDayEarlier) signals.push(`${dayEarlier!.place} had ${seenBy(dayEarlier!)} ${dayEarlierAt(dayEarlier!, arriveAt)}`);
+  /** Otherwise we give the real time of the reading. */
+  const sameHour = dayEarlier !== null && Math.abs(hoursBetween(dayEarlier.observedAt, arriveAt) - 24) <= SAME_HOUR_H;
+  const signals: Reason[] = [];
+  if (forecastFog) signals.push({ kind: "forecastVisibility", visibilityM: input.forecastVisibilityM! });
+  if (humid) signals.push({ kind: "forecastHumidity", pct: Math.round(input.forecastHumidityPct!) });
+  if (foggyDayEarlier) signals.push({ kind: "dayEarlier", reading: dayEarlier!, sameHour });
 
   if (!near) {
     if (forecastFog && humid) return { level: "HIGH", reasons: signals };
@@ -127,7 +118,7 @@ function rate(input: FogInput): Rating {
   const leadHours = hoursBetween(now, arriveAt);
 
   if (latestReading && fresh && leadHours <= LIVE_WINDOW_H) {
-    const seen = `${latestReading.place} reported ${seenBy(latestReading)} at ${istClock(latestReading.observedAt)}`;
+    const seen: Reason = { kind: "reported", reading: latestReading };
     if (latestReading.visibilityM <= FOG_READING_M || forecastFog) {
       return { level: "HIGH", reasons: [seen, ...signals] };
     }
@@ -136,22 +127,19 @@ function rate(input: FogInput): Rating {
   }
 
   if (latestReading && fresh && leadHours <= FOGGY_NOW_WINDOW_H && latestReading.visibilityM <= FOG_READING_M) {
-    signals.unshift(`${latestReading.place} already had ${seenBy(latestReading)} at ${istClock(latestReading.observedAt)}`);
+    signals.unshift({ kind: "alreadyFoggy", reading: latestReading });
   }
   if (signals.length >= 2) return { level: "HIGH", reasons: signals };
   if (signals.length === 1) return { level: "POSSIBLE", reasons: signals };
 
   if (forecastFog === null || humid === null || foggyDayEarlier === null) {
-    return { level: "NOT_SURE", reasons: ["Some of the data for this stretch is missing"] };
+    return { level: "NOT_SURE", reasons: [{ kind: "someMissing" }] };
   }
-  return {
-    level: "NO_SIGNS",
-    reasons: [`Forecast is above 1 km and ${dayEarlier!.place} had no fog ${dayEarlierAt(dayEarlier!, arriveAt)}`],
-  };
+  return { level: "NO_SIGNS", reasons: [{ kind: "noFogDayEarlier", reading: dayEarlier!, sameHour }] };
 }
 
-function noStationReason(input: FogInput, forecastMissing: boolean): string {
-  if (forecastMissing) return "The forecast for this stretch is missing";
-  if (input.stationDistanceKm === null) return "Nobody is reporting visibility near here";
-  return `The nearest visibility reading is ${Math.round(input.stationDistanceKm)} km away`;
+function noStationReason(input: FogInput, forecastMissing: boolean): Reason {
+  if (forecastMissing) return { kind: "forecastMissing" };
+  if (input.stationDistanceKm === null) return { kind: "nobodyReporting" };
+  return { kind: "farReading", km: Math.round(input.stationDistanceKm) };
 }

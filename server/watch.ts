@@ -1,6 +1,7 @@
-import { NEAR_STATION_KM } from "../shared/fogRules";
+import { cityName } from "../shared/cities";
+import { reasonSentences, whereabouts } from "../shared/reasons";
 import { addHours, hoursBetween, istClock } from "../shared/time";
-import type { Level, Reading, Stretch, TripPlan } from "../shared/types";
+import type { Level, Reading, TripPlan } from "../shared/types";
 import { buildPlan, splitRoad } from "./planTrip";
 import type { Providers } from "./providers";
 import type { SavedTrip, Store } from "./store";
@@ -9,6 +10,9 @@ const FORECAST_REUSE_H = 3;
 const REMIND_H = 2;
 
 export type SendMessage = (chatId: number, text: string) => Promise<void>;
+
+/** Telegram won't deliver to this chat again, for example because the person blocked the bot. */
+export class ChatGone extends Error {}
 
 const RANK: Record<Level, number> = { HIGH: 2, POSSIBLE: 1, NOT_SURE: 0, NO_SIGNS: 0 };
 
@@ -27,34 +31,59 @@ export function decideAlert(trip: SavedTrip, level: Level, now: string): Alert {
 }
 
 export function alertText(trip: SavedTrip, plan: TripPlan, kind: "changed" | "reminder" | "started"): string {
-  const { origin, destination, departAt } = trip.request;
+  const { request, lang } = trip;
+  const say = (en: string, hi: string) => (lang === "hi" ? hi : en);
+  const clock = (iso: string) => istClock(iso, lang);
+  const from = cityName(request.origin.name, lang);
+  const to = cityName(request.destination.name, lang);
+  const at = clock(request.departAt);
   const level = worstLevel(plan);
-  const intro = {
-    started: `Watching ${origin.name} to ${destination.name}, leaving ${istClock(departAt)}.`,
-    reminder: `You leave for ${destination.name} at ${istClock(departAt)}. Latest check:`,
-    changed: `The fog risk changed for ${origin.name} to ${destination.name}, leaving ${istClock(departAt)}.`,
-  }[kind];
+  const { highKm, possibleKm, notSureKm } = plan.summary;
 
-  const lines = [intro];
+  const lines = [
+    {
+      started: say(`Watching ${from} to ${to}, leaving ${at}.`, `${from} से ${to}, ${at} निकलने वाले सफ़र पर हमारी नज़र है।`),
+      reminder: say(`You leave for ${to} at ${at}. Latest check:`, `आपको ${at} ${to} के लिए निकलना है। ताज़ा जाँच:`),
+      changed: say(
+        `The fog risk changed for ${from} to ${to}, leaving ${at}.`,
+        `${from} से ${to}, ${at} निकलने वाले सफ़र में कोहरे की स्थिति बदल गई है।`,
+      ),
+    }[kind],
+  ];
   if (RANK[level] === 0) {
-    lines.push("No fog signs where we have readings.");
-    if (plan.summary.notSureKm > 0) lines.push(`We can't tell for ${plan.summary.notSureKm} km of the road.`);
+    lines.push(say("No fog signs where we have readings.", "जहाँ की जानकारी है, वहाँ कोहरे के संकेत नहीं हैं।"));
+    if (notSureKm > 0) lines.push(say(`We can't tell for ${notSureKm} km of the road.`, `${notSureKm} किमी सड़क के बारे में हम नहीं बता सकते।`));
   } else {
     const first = plan.stretches.find((s) => s.level === level)!;
-    const km = level === "HIGH" ? plan.summary.highKm : plan.summary.possibleKm;
-    lines.push(`Fog ${level === "HIGH" ? "likely" : "possible"} on ${km} km, first ${whereabouts(first)} around ${istClock(first.arriveAt)}.`);
-    if (first.reasons[0]) lines.push(`${first.reasons[0]}.`);
+    const where = whereabouts(first, lang);
+    const when = clock(first.arriveAt);
+    lines.push(
+      level === "HIGH"
+        ? say(`Fog likely on ${highKm} km, first ${where} around ${when}.`, `${highKm} किमी पर कोहरे के पूरे आसार हैं, सबसे पहले ${when} के आसपास ${where}।`)
+        : say(`Fog possible on ${possibleKm} km, first ${where} around ${when}.`, `${possibleKm} किमी पर कोहरा हो सकता है, सबसे पहले ${when} के आसपास ${where}।`),
+    );
+    if (first.reasons[0]) lines.push(reasonSentences([first.reasons[0]], lang));
   }
-  if (plan.forecastMissingKm > 0) lines.push(`The forecast didn't load for ${plan.forecastMissingKm} km, so this may miss fog.`);
-  if (plan.suggestion) lines.push(`Fewer fog warnings if you leave at ${istClock(plan.suggestion.departAt)}.`);
-  lines.push("This can change. If you can't see the road, stop somewhere off it.");
-  if (kind === "started") lines.push("We'll message you if it changes, and about 2 hours before you leave. Send /stop to end alerts.");
+  const missing = plan.forecastMissingKm;
+  if (missing > 0) {
+    lines.push(say(`The forecast didn't load for ${missing} km, so this may miss fog.`, `${missing} किमी का पूर्वानुमान नहीं मिला, इसलिए कुछ कोहरा छूट सकता है।`));
+  }
+  if (plan.suggestion) {
+    const better = clock(plan.suggestion.departAt);
+    lines.push(say(`Fewer fog warnings if you leave at ${better}.`, `${better} निकलने पर कोहरे की चेतावनियाँ कम हैं।`));
+  }
+  lines.push(
+    say("This can change. If you can't see the road, stop somewhere off it.", "हालात बदल सकते हैं। सड़क न दिखे तो सड़क से हटकर रुक जाएँ।"),
+  );
+  if (kind === "started") {
+    lines.push(
+      say(
+        "We'll message you if it changes, and about 2 hours before you leave. Send /stop to end alerts.",
+        "कुछ बदला तो हम बताएँगे, और निकलने से करीब 2 घंटे पहले भी। अलर्ट बंद करने के लिए /stop भेजें।",
+      ),
+    );
+  }
   return lines.join("\n");
-}
-
-function whereabouts(stretch: Stretch): string {
-  const near = stretch.nearestStation;
-  return near && near.distanceKm <= NEAR_STATION_KM ? `near ${near.city}` : `about ${stretch.fromKm} km in`;
 }
 
 /** Plans a saved trip again without asking for its route, and reuses a recent forecast. */
@@ -95,6 +124,8 @@ export async function watchTrips(store: Store, readings: Reading[], providers: P
       // One broken trip must not stop the others; it is retried in 30 minutes.
       result.failed++;
       console.error("Could not check trip", trip.tripId, error);
+      // Unless retrying can't help: then stop, instead of failing every 30 minutes until they leave.
+      if (error instanceof ChatGone) await store.updateWatched({ ...trip, status: "stopped" }).catch(() => {});
     }
   }
   return result;

@@ -1,6 +1,8 @@
 import { assessFog, NEAR_STATION_KM, READING_MAX_AGE_MIN, SAME_HOUR_H, type PlaceReading } from "../shared/fogRules";
+import { cityName } from "../shared/cities";
 import { byDistance, cumulativeKm, distanceKm, pointAtKm, thinLine } from "../shared/geo";
-import { STATIONS, stationName } from "../shared/stations";
+import { STATIONS } from "../shared/stations";
+import type { Words } from "../shared/lang";
 import { addHours, addMs, hoursBetween } from "../shared/time";
 import type {
   DepartureOption,
@@ -48,34 +50,53 @@ export function splitRoad(geometry: LonLat[]): RoadSection[] {
 
 export function parseTripRequest(body: unknown, now: string): TripRequest {
   const input = (body ?? {}) as Record<string, unknown>;
-  const origin = parsePlace(input.origin, "start");
-  const destination = parsePlace(input.destination, "destination");
-  const via = Array.isArray(input.via) ? input.via.slice(0, 3).map((p) => parsePlace(p, "stop")) : [];
+  const origin = parsePlace(input.origin, { en: "start", hi: "शुरुआत की जगह" });
+  const destination = parsePlace(input.destination, { en: "destination", hi: "मंज़िल" });
+  const via = Array.isArray(input.via) ? input.via.slice(0, 3).map((p) => parsePlace(p, { en: "stop", hi: "रास्ते की जगह" })) : [];
   const stops = [origin, ...via, destination];
   for (const [i, place] of stops.slice(1).entries()) {
     const before = stops[i]!;
     if (distanceKm([before.lon, before.lat], [place.lon, place.lat]) >= SAME_PLACE_KM) continue;
     throw new UserError(
-      via.length > 0 ? `${place.name} is in your trip twice in a row. Remove one of them.` : "You start and end at the same place. Choose a different destination.",
+      via.length > 0
+        ? {
+            en: `${cityName(place.name, "en")} is in your trip twice in a row. Remove one of them.`,
+            hi: `${cityName(place.name, "hi")} आपके सफ़र में लगातार दो बार है। एक को हटाएँ।`,
+          }
+        : {
+            en: "You start and end at the same place. Choose a different destination.",
+            hi: "शुरुआत और मंज़िल एक ही जगह है। दूसरी मंज़िल चुनें।",
+          },
     );
   }
-  const departMs = typeof input.departAt === "string" ? Date.parse(input.departAt) : Number.NaN;
-  if (!Number.isFinite(departMs)) throw new UserError("Choose when you want to leave.");
-  const departAt = new Date(departMs).toISOString();
-  const lead = hoursBetween(now, departAt);
-  if (lead < -0.5) throw new UserError("That time has already passed. Choose a later one.");
-  if (lead > MAX_LEAD_H) throw new UserError(`We can only look ${MAX_LEAD_H} hours ahead. Check again closer to the trip.`);
-  return { origin, destination, via, departAt };
+  return { origin, destination, via, departAt: parseDeparture(input.departAt, now) };
 }
 
-function parsePlace(value: unknown, label: string): Place {
+export function parseDeparture(value: unknown, now: string): string {
+  const departMs = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(departMs)) throw new UserError({ en: "Choose when you want to leave.", hi: "निकलने का समय चुनें।" });
+  const departAt = new Date(departMs).toISOString();
+  const lead = hoursBetween(now, departAt);
+  if (lead < -0.5) throw new UserError({ en: "That time has already passed. Choose a later one.", hi: "यह समय निकल चुका है। बाद का समय चुनें।" });
+  if (lead > MAX_LEAD_H) {
+    throw new UserError({
+      en: `We can only look ${MAX_LEAD_H} hours ahead. Check again closer to the trip.`,
+      hi: `हम सिर्फ़ ${MAX_LEAD_H} घंटे आगे तक देख सकते हैं। सफ़र के करीब आने पर दोबारा जाँचें।`,
+    });
+  }
+  return departAt;
+}
+
+function parsePlace(value: unknown, label: Words): Place {
   const place = (value ?? {}) as Record<string, unknown>;
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (typeof place.name !== "string" || !place.name.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new UserError(`Choose a ${label} from the list.`);
+    throw new UserError({ en: `Choose a ${label.en} from the list.`, hi: `सूची से ${label.hi} चुनें।` });
   }
-  if (lat < 6 || lat > 37.5 || lon < 68 || lon > 98) throw new UserError("We only cover road trips in India.");
+  if (lat < 6 || lat > 37.5 || lon < 68 || lon > 98) {
+    throw new UserError({ en: "We only cover road trips in India.", hi: "हम सिर्फ़ भारत के अंदर के सफ़र जाँचते हैं।" });
+  }
   return { name: place.name.trim().slice(0, 80), lat, lon };
 }
 
@@ -86,7 +107,12 @@ export async function planTrip(request: TripRequest, providers: Providers, now: 
     // Without readings the plan still works; affected stretches say "not sure".
     providers.readings().catch(() => [] as Reading[]),
   ]);
-  if (route.distanceKm > MAX_TRIP_KM) throw new UserError(`That trip is over ${MAX_TRIP_KM} km. Try it one day at a time.`, 422);
+  if (route.distanceKm > MAX_TRIP_KM) {
+    throw new UserError(
+      { en: `That trip is over ${MAX_TRIP_KM} km. Try it one day at a time.`, hi: `यह सफ़र ${MAX_TRIP_KM} किमी से लंबा है। एक बार में एक दिन का सफ़र जाँचें।` },
+      422,
+    );
+  }
   const sections = splitRoad(route.geometry);
   const forecasts = await providers.forecast(sections.map((s) => s.mid)).catch((error) => {
     console.warn("Planning without a forecast:", (error as Error).message);
@@ -125,7 +151,7 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
   const firstWith = (near: Station[], find: (readings: Reading[], station: Station) => Reading | null): PlaceReading | null => {
     for (const station of near) {
       const found = find(byStation.get(station.id)!, station);
-      if (found) return { ...found, place: stationName(station), rough: station.kind === "office" };
+      if (found) return { ...found, place: { city: station.city, kind: station.kind } };
     }
     return null;
   };

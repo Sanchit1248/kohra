@@ -12,15 +12,15 @@
   "reports": 3309,
   "dense": 372,
   "without": {
-    "denseWarnedPct": 51,
-    "warningsRightPct": 74,
+    "denseWarnedPct": 82,
+    "warningsRightPct": 67,
     "denseLikelyPct": 17,
     "likelyRightPct": 85
   },
   "with": {
-    "denseWarnedPct": 87,
-    "warningsRightPct": 67,
-    "denseLikelyPct": 46,
-    "likelyRightPct": 84
+    "denseWarnedPct": 95,
+    "warningsRightPct": 63,
+    "denseLikelyPct": 69,
+    "likelyRightPct": 79
   }
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { assessFog, formatVisibility, type FogInput } from "../shared/fogRules";
+import { reasonText } from "../shared/reasons";
 import { istClock, istDay } from "../shared/time";
 
-const place = "Delhi airport";
+const place = { city: "Delhi", kind: "airport" } as const;
 const early = (visibilityM: number) => ({ place, visibilityM, observedAt: "2026-12-18T23:30:00Z" });
 // 9 pm IST the evening before, arriving at 5 am IST.
 const evening: FogInput = {
@@ -26,13 +27,13 @@ describe("near an airport, the evening before", () => {
   it("counts signals", () => {
     expect(level(evening)).toBe("NO_SIGNS");
     expect(level(evening, { forecastVisibilityM: 1000 })).toBe("POSSIBLE");
-    expect(level(evening, { forecastHumidityPct: 95 })).toBe("POSSIBLE");
+    expect(level(evening, { forecastHumidityPct: 90 })).toBe("POSSIBLE");
     expect(level(evening, { dayEarlier: early(1010) })).toBe("POSSIBLE");
     expect(level(evening, { forecastHumidityPct: 97, dayEarlier: early(200) })).toBe("HIGH");
     expect(level(evening, { forecastVisibilityM: 300, forecastHumidityPct: 99 })).toBe("HIGH");
   });
   it("sits just outside each cut-off", () => {
-    expect(level(evening, { forecastVisibilityM: 1001, forecastHumidityPct: 94.9, dayEarlier: early(1011) })).toBe("NO_SIGNS");
+    expect(level(evening, { forecastVisibilityM: 1001, forecastHumidityPct: 89.9, dayEarlier: early(1011) })).toBe("NO_SIGNS");
   });
   it("ignores the current reading this far ahead", () => {
     expect(level(evening, { latestReading: { place, visibilityM: 50, observedAt: "2026-12-19T15:00:00Z" } })).toBe("NO_SIGNS");
@@ -55,7 +56,7 @@ describe("near an airport, close to arrival", () => {
   it("lets the live reading lead", () => {
     const foggy = assessFog({ ...recheck, latestReading: { place, visibilityM: 100, observedAt: "2026-12-19T21:00:00Z" } });
     expect(foggy.level).toBe("HIGH");
-    expect(foggy.reasons[0]).toBe("Delhi airport reported 100 m at 2:30 am");
+    expect(reasonText(foggy.reasons[0]!, "en")).toBe("Delhi airport reported 100 m at 2:30 am");
     expect(level(recheck)).toBe("NO_SIGNS");
   });
   it("keeps other signals alive when the reading is clear", () => {
@@ -70,6 +71,24 @@ describe("near an airport, close to arrival", () => {
     expect(at("2026-12-19T22:00:00Z")).toBe("NO_SIGNS");
     expect(level(recheck, { latestReading: null })).toBe("NO_SIGNS");
     expect(level(recheck, { latestReading: null, dayEarlier: null })).toBe("NOT_SURE");
+  });
+});
+
+describe("near an airport that has gone quiet", () => {
+  // Some airports only report by day, so the newest reading can be from the afternoon before.
+  const readings = [null, { place, visibilityM: 4000, observedAt: "2026-12-19T11:30:00Z" }];
+  it("says the same as the forecast would alone", () => {
+    for (const latestReading of readings) {
+      for (const forecastVisibilityM of [400, 8000, null]) {
+        for (const forecastHumidityPct of [95, 70, null]) {
+          const quiet = { latestReading, dayEarlier: null, forecastVisibilityM, forecastHumidityPct };
+          expect(level(recheck, { ...quiet, stationDistanceKm: 20 })).toBe(level(recheck, { ...quiet, stationDistanceKm: 120 }));
+        }
+      }
+    }
+  });
+  it("is not sure when the forecast is dry", () => {
+    for (const latestReading of readings) expect(level(recheck, { latestReading, dayEarlier: null })).toBe("NOT_SURE");
   });
 });
 
@@ -105,9 +124,10 @@ describe("evidence for the picture", () => {
 });
 
 describe("weather offices", () => {
-  const office = { place: "Bareilly weather office", rough: true };
+  const office = { place: { city: "Bareilly", kind: "office" } } as const;
   it("gives the real time of a reading, and says it is approximate", () => {
-    const reasons = (visibilityM: number, observedAt: string) => assessFog({ ...evening, dayEarlier: { ...office, visibilityM, observedAt } }).reasons;
+    const reasons = (visibilityM: number, observedAt: string) =>
+      assessFog({ ...evening, dayEarlier: { ...office, visibilityM, observedAt } }).reasons.map((r) => reasonText(r, "en"));
     expect(reasons(100, "2026-12-19T00:30:00Z")).toEqual(["Bareilly weather office had about 100 m at 6 am a day earlier"]);
     expect(reasons(25, "2026-12-18T23:30:00Z")).toEqual(["Bareilly weather office had under 50 m at this hour a day earlier"]);
   });
@@ -120,6 +140,6 @@ describe("India time", () => {
     expect(istDay("2026-12-19T23:30:00Z")).toContain("20");
   });
   it("formats visibility", () => {
-    expect([0, 97, 998, 1800].map(formatVisibility)).toEqual(["under 50 m", "100 m", "1 km", "1.8 km"]);
+    expect([0, 97, 998, 1800].map((m) => formatVisibility(m))).toEqual(["under 50 m", "100 m", "1 km", "1.8 km"]);
   });
 });

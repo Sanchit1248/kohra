@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { BatchWriteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchWriteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AIRPORT_IDS, OFFICE_IDS } from "../shared/stations";
 import type { Reading } from "../shared/types";
 import type { SavedTrip, Store } from "./store";
@@ -110,6 +110,26 @@ export function dynamoStore(readingsTable: string, tripsTable: string): Store {
         from = page.LastEvaluatedKey;
       } while (from);
       return trips;
+    },
+
+    // Kept next to the trips: it has no status, so it is never mistaken for one.
+    async countDescription(day, limit) {
+      try {
+        await db.send(
+          new UpdateCommand({
+            TableName: tripsTable,
+            Key: { tripId: `descriptions ${day}` },
+            UpdateExpression: "ADD #count :one SET #expires = :expires",
+            ConditionExpression: "attribute_not_exists(#count) OR #count < :limit",
+            ExpressionAttributeNames: { "#count": "count", "#expires": "expiresAt" },
+            ExpressionAttributeValues: { ":one": 1, ":limit": limit, ":expires": Date.parse(day) / 1000 + 3 * 86_400 },
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (error instanceof ConditionalCheckFailedException) return false;
+        throw error;
+      }
     },
   };
 }

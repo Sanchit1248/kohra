@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { istClock } from "../shared/time";
+import { clock, t } from "./lang";
 
 interface Props {
   marks: string[];
@@ -9,6 +10,9 @@ interface Props {
 }
 
 const STEP_MS = 420;
+
+/** "रात 12" fits under the slider, "रात 12 बजे" doesn't. */
+const label = (iso: string) => clock(iso).replace(" बजे", "");
 
 /** The last 24 hours as a road to slide along, with a bar for how many towns had fog. */
 export function NightSlider({ marks, counts, mark, onMove }: Props) {
@@ -36,9 +40,8 @@ export function NightSlider({ marks, counts, mark, onMove }: Props) {
 
   const left = (i: number) => ({ left: `${(100 * i) / last}%` });
   const labels = marks.flatMap((m, i) => {
-    if (i === 0 || i === last) return [];
-    const clock = istClock(m);
-    return (clock === "12 am" || clock === "6 am" || clock === "6 pm" || clock === "12 pm") && i > 3 && i < last - 3 ? [{ i, clock }] : [];
+    const roomy = i > 3 && i < last - 3;
+    return roomy && ["12 am", "6 am", "12 pm", "6 pm"].includes(istClock(m)) ? [i] : [];
   });
 
   return (
@@ -47,7 +50,7 @@ export function NightSlider({ marks, counts, mark, onMove }: Props) {
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d={playing ? "M3 2h4v12H3z M9 2h4v12H9z" : "M3 1.5v13L14 8z"} />
         </svg>
-        {playing ? "Pause" : paused && mark < last ? "Carry on" : "Play the night"}
+        {playing ? t("Pause", "रोकें") : paused && mark < last ? t("Carry on", "आगे चलाएँ") : t("Play the night", "पूरी रात चलाएँ")}
       </button>
       <div className="slider night-slider">
         <div className="night-bars" aria-hidden="true">
@@ -64,8 +67,8 @@ export function NightSlider({ marks, counts, mark, onMove }: Props) {
           max={last}
           step={1}
           value={mark}
-          aria-label="Time in the last 24 hours"
-          aria-valuetext={`${mark === last ? "Now" : istClock(marks[mark]!)}, fog in ${counts[mark]!.foggy} towns`}
+          aria-label={t("Time in the last 24 hours", "पिछले 24 घंटों में समय")}
+          aria-valuetext={`${mark === last ? t("Now", "अभी") : clock(marks[mark]!)}, ${t(`fog in ${counts[mark]!.foggy} towns`, `${counts[mark]!.foggy} शहरों में कोहरा`)}`}
           onChange={(e) => {
             setPlaying(false);
             setPaused(false);
@@ -73,13 +76,13 @@ export function NightSlider({ marks, counts, mark, onMove }: Props) {
           }}
         />
         <div className="slider-stops" aria-hidden="true">
-          <span>{istClock(marks[0]!)}</span>
-          {labels.map(({ i, clock }) => (
+          <span>{label(marks[0]!)}</span>
+          {labels.map((i) => (
             <span key={i} style={left(i)}>
-              {clock}
+              {label(marks[i]!)}
             </span>
           ))}
-          <span style={left(last)}>Now</span>
+          <span style={left(last)}>{t("Now", "अभी")}</span>
         </div>
       </div>
     </div>

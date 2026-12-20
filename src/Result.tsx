@@ -1,11 +1,14 @@
 import { lazy, memo, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { NEAR_STATION_KM } from "../shared/fogRules";
 import { cumulativeKm, distanceKm } from "../shared/geo";
-import { addMs, istClock, istDay } from "../shared/time";
+import { reasonSentences } from "../shared/reasons";
+import { addMs } from "../shared/time";
 import type { DepartureOption, LonLat, Place, RiskSummary, Stretch, TripPlan } from "../shared/types";
 import { Drive } from "./Drive";
+import { city, clock, currentLang, day, listed, t, useLang } from "./lang";
 import { LastStop } from "./LastStop";
-import { LEVEL_ORDER, LEVELS } from "./levels";
+import { LEVEL_ORDER, levelName, LEVELS } from "./levels";
+import { hasFewerWarnings, warnedParts } from "./tripLink";
 
 // The map library is large, so the answer shows before it loads.
 const RouteMap = lazy(() => import("./RouteMap").then((m) => ({ default: m.RouteMap })));
@@ -14,18 +17,22 @@ interface Props {
   plan: TripPlan;
   /** Start, any stops, and destination. */
   places: Place[];
+  /** Opens on a later leaving time, counted in hours. */
+  startLater?: number;
+  /** Shown under the leaving times, for the one that's picked. Live trips only. */
+  tools?(later: number): ReactNode;
   children?: ReactNode;
 }
 
 /** One road, seven leaving times. Used for live trips and for the replay. */
-export function Result({ plan, places, children }: Props) {
+export function Result({ plan, places, startLater = 0, tools, children }: Props) {
   const total = plan.distanceKm;
-  const [picked, setPicked] = useState(0);
+  const [picked, setPicked] = useState(startLater);
   // Open at the worst part, since that's what people came to see.
-  const [km, setKm] = useState(() => worstSpot(plan.stretches));
+  const [km, setKm] = useState(() => worstSpot((plan.options[startLater] ?? plan).stretches));
   const option = plan.options[picked] ?? plan.options[0]!;
   const suggested = plan.suggestion ? plan.options.findIndex((o) => o.departAt === plan.suggestion!.departAt) : -1;
-  const better = suggested > 0 && picked !== suggested ? plan.options[suggested]! : null;
+  const better = suggested > 0 && hasFewerWarnings(plan.options[suggested]!, option) ? plan.options[suggested]! : null;
   const stops = useMemo(() => placeStops(plan.geometry, total, places), [plan.geometry, total, places]);
   const sideOf = ({ departAt, stretches }: DepartureOption) => ({
     departAt,
@@ -48,7 +55,7 @@ export function Result({ plan, places, children }: Props) {
         </div>
         {better && (
           <button className="primary" onClick={() => setPicked(suggested)}>
-            See {istClock(better.departAt)}
+            {t(`See ${clock(better.departAt)}`, `${clock(better.departAt)} का हाल देखें`)}
           </button>
         )}
         {children}
@@ -60,25 +67,30 @@ export function Result({ plan, places, children }: Props) {
 
       <div className="stones-wrap">
         <div className="stones-head">
-          <h3>Try another leaving time</h3>
-          <p>Each stone shows how many km have a fog warning.</p>
+          <h3>{t("Try another leaving time", "निकलने का दूसरा समय देखें")}</h3>
+          <p>{t("Each stone shows how many km have a fog warning.", "हर पत्थर बताता है कि कितने किमी पर कोहरे की चेतावनी है।")}</p>
         </div>
         <Stones options={plan.options} total={total} picked={picked} suggested={suggested} onPick={setPicked} />
         <Key />
       </div>
 
+      {tools?.(picked)}
+
       <Suspense fallback={<div className="map" />}>
-        <RouteMap geometry={plan.geometry} stretches={option.stretches} share={km / total} onPick={goTo} />
+        <RouteMap key={currentLang()} geometry={plan.geometry} stretches={option.stretches} share={km / total} onPick={goTo} />
       </Suspense>
 
       <div className="road-wrap">
-        <h3>Along the road</h3>
+        <h3>{t("Along the road", "रास्ते में")}</h3>
         <RoadList stretches={option.stretches} here={here.index} onPick={goTo} />
         <p className="fine">
           {plan.dataUpdatedAt
-            ? `Newest airport reading: ${istClock(plan.dataUpdatedAt)}, ${istDay(plan.dataUpdatedAt)}. `
-            : "No airport readings were available. "}
-          Arrival times assume normal driving speed with no stops.
+            ? t(
+                `Newest visibility reading: ${clock(plan.dataUpdatedAt)}, ${day(plan.dataUpdatedAt)}.`,
+                `दृश्यता की सबसे नई रिपोर्ट: ${day(plan.dataUpdatedAt)}, ${clock(plan.dataUpdatedAt)}।`,
+              )
+            : t("No visibility readings were available.", "दृश्यता की कोई रिपोर्ट नहीं मिली।")}{" "}
+          {t("Arrival times assume normal driving speed with no stops.", "पहुँचने का समय आम रफ़्तार से, बिना रुके चलने पर है।")}
         </p>
       </div>
     </section>
@@ -112,22 +124,30 @@ function placeStops(geometry: LonLat[], total: number, places: Place[]) {
 }
 
 /** Keeps "5 am" on one line. */
-const clock = (iso: string) => istClock(iso).replace(" ", "\u00a0");
+const unbroken = (iso: string) => clock(iso).replaceAll(" ", "\u00a0");
 
 function verdict({ summary, departAt }: DepartureOption, better: DepartureOption | null, isBest: boolean): string {
-  const at = clock(departAt);
-  const then = better ? ` ${clock(better.departAt)} has fewer warnings.` : "";
-  if (isBest) return `${at} has the fewest fog warnings.`;
-  if (summary.highKm > 0) return `Fog is likely if you leave at ${at}.${then}`;
-  if (summary.possibleKm > 0) return `Fog is possible if you leave at ${at}.${then}`;
-  if (summary.noSignsKm === 0) return `We can't tell if there'll be fog at ${at}.`;
-  return `No fog signs at ${at}, where we can check.`;
+  const at = unbroken(departAt);
+  const then = better ? t(` ${unbroken(better.departAt)} has fewer warnings.`, ` ${unbroken(better.departAt)} निकलने पर चेतावनियाँ कम हैं।`) : "";
+  if (isBest) return t(`${at} has the fewest fog warnings.`, `${at} निकलने पर कोहरे की चेतावनियाँ सबसे कम हैं।`);
+  if (summary.highKm > 0) return t(`Fog is likely if you leave at ${at}.`, `${at} निकले तो कोहरे के पूरे आसार हैं।`) + then;
+  if (summary.possibleKm > 0) return t(`Fog is possible if you leave at ${at}.`, `${at} निकले तो कोहरा मिल सकता है।`) + then;
+  if (summary.noSignsKm === 0) return t(`We can't tell if there'll be fog at ${at}.`, `${at} निकले तो कोहरा मिलेगा या नहीं, हम नहीं बता सकते।`);
+  return t(`No fog signs at ${at}, where we can check.`, `${at} निकलने पर, जहाँ हम जाँच सकते हैं, वहाँ कोहरे के संकेत नहीं हैं।`);
 }
 
 function detail({ highKm, possibleKm, notSureKm }: RiskSummary, total: number): string {
-  const warned = [highKm > 0 && `likely on ${highKm} km`, possibleKm > 0 && `possible on ${possibleKm} km`].filter(Boolean).join(" and ");
-  const first = warned ? `Of ${total} km, fog is ${warned}.` : "Fog can still form, so check again before you leave.";
-  return notSureKm > 0 ? `${first} We can't tell for ${notSureKm} km.` : first;
+  const warned = warnedParts(highKm, possibleKm);
+  const first = warned.length
+    ? t(`Of ${total} km, fog is ${listed(warned)}.`, `${total} किमी में से ${listed(warned)}।`)
+    : t("Fog can still form, so check again before you leave.", "कोहरा फिर भी बन सकता है, इसलिए निकलने से पहले दोबारा जाँचें।");
+  return notSureKm > 0 ? `${first} ${t(`We can't tell for ${notSureKm} km.`, `${notSureKm} किमी के बारे में हम नहीं बता सकते।`)}` : first;
+}
+
+/** "सुबह 5 बजे" is too wide for a stone, so it takes two lines there. */
+function StoneTime({ at }: { at: string }) {
+  const [part, time] = at.split(" ");
+  return <span className="stone-cap">{t(<>{at}</>, <><small>{part}</small> {time}</>)}</span>;
 }
 
 interface StonesProps {
@@ -139,15 +159,16 @@ interface StonesProps {
 }
 
 const Stones = memo(function Stones({ options, total, picked, suggested, onPick }: StonesProps) {
+  useLang();
   return (
-    <div className="stones" role="group" aria-label="Leaving times">
+    <div className="stones" role="group" aria-label={t("Leaving times", "निकलने के समय")}>
       {options.map(({ departAt, summary }, i) => (
         <button key={departAt} className="stone" aria-pressed={i === picked} onClick={() => onPick(i)}>
-          {i === suggested && <span className="stone-best">Fewest</span>}
-          <span className="stone-cap">{istClock(departAt)}</span>
+          {i === suggested && <span className="stone-best">{t("Fewest", "सबसे कम")}</span>}
+          <StoneTime at={clock(departAt)} />
           <span className="stone-body">
             <span className="stone-km">{summary.highKm + summary.possibleKm}</span>
-            <span className="stone-text">km</span>
+            <span className="stone-text">{t("km", "किमी")}</span>
             <span className="stone-bar" aria-hidden="true">
               {LEVEL_ORDER.map((level) => (
                 <i key={level} data-level={level} style={{ width: `${(100 * summary[LEVELS[level].km]) / total}%` }} />
@@ -162,12 +183,12 @@ const Stones = memo(function Stones({ options, total, picked, suggested, onPick 
 
 function Key() {
   return (
-    <ul className="key" aria-label="What the colours mean">
+    <ul className="key" aria-label={t("What the colours mean", "रंगों का मतलब")}>
       {LEVEL_ORDER.map((level) => (
         <li key={level}>
           <i data-level={level} aria-hidden="true" />
-          {LEVELS[level].label}
-          {level === "NOT_SURE" && <span>(not enough data there)</span>}
+          {levelName(level)}
+          {level === "NOT_SURE" && <span>{t("(not enough data there)", "(वहाँ की जानकारी कम है)")}</span>}
         </li>
       ))}
     </ul>
@@ -185,6 +206,7 @@ function groupStretches(stretches: Stretch[]): Stretch[][] {
 }
 
 const RoadList = memo(function RoadList({ stretches, here, onPick }: { stretches: Stretch[]; here: number; onPick(s: Stretch): void }) {
+  const lang = useLang();
   const groups = useMemo(() => groupStretches(stretches), [stretches]);
   return (
     <ol className="road">
@@ -192,24 +214,24 @@ const RoadList = memo(function RoadList({ stretches, here, onPick }: { stretches
         const first = group[0]!;
         const last = group[group.length - 1]!;
         const near = group.filter((s) => s.nearestStation && s.nearestStation.distanceKm <= NEAR_STATION_KM);
-        const places = [...new Set(near.map((s) => s.nearestStation!.city))];
-        const start = istClock(first.arriveAt);
-        const end = istClock(last.arriveAt);
+        const places = [...new Set(near.map((s) => city(s.nearestStation!.city)))];
+        const start = clock(first.arriveAt);
+        const end = clock(last.arriveAt);
         const isHere = here >= first.index && here <= last.index;
         return (
           <li key={first.index} data-level={first.level}>
             <button aria-current={isHere ? "location" : undefined} onClick={() => onPick(first)}>
               <span className="road-head">
-                <strong>{LEVELS[first.level].label}</strong>
+                <strong>{levelName(first.level)}</strong>
                 <span>
-                  {first.fromKm} to {last.toKm} km
+                  {t(`${first.fromKm} to ${last.toKm} km`, `${first.fromKm} से ${last.toKm} किमी`)}
                 </span>
               </span>
               <span>
-                {start === end ? `Around ${start}` : `${start} to ${end}`}
-                {places.length > 0 && `, near ${places.join(" and ")}`}
+                {start === end ? t(`Around ${start}`, `${start} के आसपास`) : t(`${start} to ${end}`, `${start} से ${end} तक`)}
+                {places.length > 0 && t(`, near ${places.join(" and ")}`, `, ${places.join(" और ")} के पास`)}
               </span>
-              {first.level !== "NOT_SURE" && <span className="reason">{strongestReason(group)}</span>}
+              {first.level !== "NOT_SURE" && <span className="reason">{reasonSentences(mostReasons(group), lang)}</span>}
             </button>
           </li>
         );
@@ -218,7 +240,4 @@ const RoadList = memo(function RoadList({ stretches, here, onPick }: { stretches
   );
 });
 
-function strongestReason(group: Stretch[]): string {
-  const best = group.reduce((a, b) => (b.reasons.length > a.reasons.length ? b : a));
-  return `${best.reasons.join(". ")}.`;
-}
+const mostReasons = (group: Stretch[]) => group.reduce((a, b) => (b.reasons.length > a.reasons.length ? b : a)).reasons;
