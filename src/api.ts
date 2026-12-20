@@ -1,4 +1,4 @@
-import type { Place, PlanResponse, TripRequest } from "../shared/types";
+import type { FogNowResponse, Place, PlanResponse, TripRequest } from "../shared/types";
 
 // Amplify writes this file when it deploys the backend. Without it we use the local API.
 const outputs = import.meta.glob<{ custom?: { apiUrl?: string } }>("../amplify_outputs.json", { eager: true, import: "default" });
@@ -24,6 +24,8 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promi
 
 export const planTrip = (request: TripRequest, signal?: AbortSignal) => post<PlanResponse>("/trips/plan", request, signal);
 export const watchTrip = (request: TripRequest) => post<{ telegramLink: string }>("/trips", request);
+
+export const fogNow = (signal?: AbortSignal) => post<FogNowResponse>("/fog/now", {}, signal);
 
 /** Town search, limited to India. */
 export async function searchPlaces(text: string, signal: AbortSignal): Promise<(Place & { region: string })[]> {

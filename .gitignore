@@ -1,5 +1,6 @@
 node_modules
 dist
+scripts/data/osm
 .amplify
 amplify_outputs*
 .env*

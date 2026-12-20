@@ -31,6 +31,7 @@ export interface Reading {
 
 export interface Station {
   id: string;
+  kind: "airport" | "office";
   city: string;
   lat: number;
   lon: number;
@@ -69,6 +70,29 @@ export interface RiskSummary {
   noSignsKm: number;
 }
 
+/** A fuel pump on your side of the road. */
+export interface RoadStop {
+  /** The brand, or "" when the map doesn't say. */
+  name: string;
+  km: number;
+  lat: number;
+  lon: number;
+  /** Listed as open all day and night. */
+  allDay: boolean;
+}
+
+/** A town on the "Fog now" map. */
+export interface FogPlace extends Station {
+  /** For each mark: metres, and how many minutes old that reading was. Null when nobody had reported. */
+  seen: ([number, number] | null)[];
+}
+
+export interface FogNowResponse {
+  /** The last 24 hours, one mark an hour, ending now. */
+  marks: string[];
+  places: FogPlace[];
+}
+
 /** The same road, driven at one particular departure time. */
 export interface DepartureOption {
   departAt: string;
@@ -88,6 +112,8 @@ export interface TripPlan {
   options: DepartureOption[];
   /** Null when no other time has fewer fog warnings. */
   suggestion: { departAt: string; highKm: number; possibleKm: number } | null;
+  /** Fuel pumps on the way, in order. Empty for replays and rechecks. */
+  stops: RoadStop[];
   /** Road whose forecast didn't load, so fog there may be missed. Normally 0. */
   forecastMissingKm: number;
   /** Newest airport reading used, or null if there were none. */

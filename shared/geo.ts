@@ -44,11 +44,6 @@ export function thinLine(line: LonLat[], minKm: number): LonLat[] {
   return out.map(([lon, lat]) => [Number(lon.toFixed(5)), Number(lat.toFixed(5))]);
 }
 
-export function nearestStation(stations: Station[], at: LonLat): { station: Station; km: number } | null {
-  let best: { station: Station; km: number } | null = null;
-  for (const station of stations) {
-    const km = distanceKm(at, [station.lon, station.lat]);
-    if (!best || km < best.km) best = { station, km };
-  }
-  return best;
+export function byDistance(stations: Station[], at: LonLat): { station: Station; km: number }[] {
+  return stations.map((station) => ({ station, km: distanceKm(at, [station.lon, station.lat]) })).sort((a, b) => a.km - b.km);
 }

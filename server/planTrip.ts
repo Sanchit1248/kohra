@@ -1,6 +1,6 @@
-import { assessFog } from "../shared/fogRules";
-import { cumulativeKm, distanceKm, nearestStation, pointAtKm, thinLine } from "../shared/geo";
-import { STATIONS } from "../shared/stations";
+import { assessFog, NEAR_STATION_KM, READING_MAX_AGE_MIN, SAME_HOUR_H, type PlaceReading } from "../shared/fogRules";
+import { byDistance, cumulativeKm, distanceKm, pointAtKm, thinLine } from "../shared/geo";
+import { STATIONS, stationName } from "../shared/stations";
 import { addHours, addMs, hoursBetween } from "../shared/time";
 import type {
   DepartureOption,
@@ -16,6 +16,7 @@ import type {
   TripRequest,
 } from "../shared/types";
 import { UserError, type Providers } from "./providers";
+import { stopsAlong } from "./stops";
 
 const STRETCH_KM = 20;
 const MAX_TRIP_KM = 1000;
@@ -23,8 +24,8 @@ const MAX_TRIP_KM = 1000;
 const SAME_PLACE_KM = 1;
 export const LATER_HOURS = 6;
 export const MAX_LEAD_H = 16;
-/** A "same hour last night" reading may be this far from the exact time. */
-const SAME_HOUR_SLACK_H = 0.75;
+/** A day-earlier reading may be this far from the exact time. Offices report every 3 hours. */
+const DAY_EARLIER_SLACK_H = { airport: SAME_HOUR_H, office: 1.5 };
 
 const HOUR_MS = 3_600_000;
 
@@ -91,7 +92,7 @@ export async function planTrip(request: TripRequest, providers: Providers, now: 
     console.warn("Planning without a forecast:", (error as Error).message);
     return sections.map(() => null);
   });
-  return buildPlan({ route, sections, forecasts, readings, departAt: request.departAt, now });
+  return { ...buildPlan({ route, sections, forecasts, readings, departAt: request.departAt, now }), stops: stopsAlong(route.geometry) };
 }
 
 interface PlanInputs {
@@ -109,26 +110,45 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
   const { route, sections, forecasts, departAt, now } = inputs;
   // The replay must not see readings from its own future.
   const known = inputs.readings.filter((r) => r.observedAt <= now);
-  const reporting = new Set(known.map((r) => r.stationId));
-  const stations = (inputs.stations ?? STATIONS).filter((s) => reporting.has(s.id));
   const byStation = new Map<string, Reading[]>();
-  for (const r of known) byStation.set(r.stationId, [...(byStation.get(r.stationId) ?? []), r]);
+  for (const r of known) {
+    const list = byStation.get(r.stationId);
+    if (list) list.push(r);
+    else byStation.set(r.stationId, [r]);
+  }
+  const stations = (inputs.stations ?? STATIONS).filter((s) => byStation.has(s.id));
+  const around = sections.map((section) => {
+    const sorted = byDistance(stations, section.mid);
+    return { nearest: sorted[0] ?? null, near: sorted.filter((s) => s.km <= NEAR_STATION_KM).map((s) => s.station) };
+  });
+  /** The closest place that has the reading we need. Many weather offices stay silent overnight. */
+  const firstWith = (near: Station[], find: (readings: Reading[], station: Station) => Reading | null): PlaceReading | null => {
+    for (const station of near) {
+      const found = find(byStation.get(station.id)!, station);
+      if (found) return { ...found, place: stationName(station), rough: station.kind === "office" };
+    }
+    return null;
+  };
+  const latest = around.map(({ near }) =>
+    firstWith(near, (readings) => {
+      const last = newest(readings);
+      return last && hoursBetween(last.observedAt, now) * 60 <= READING_MAX_AGE_MIN ? last : null;
+    }),
+  );
 
   const optionAt = (hours: number): DepartureOption => {
     const leave = addHours(departAt, hours);
     const stretches = sections.map((section, index): Stretch => {
       const share = (section.fromKm + section.toKm) / 2 / sections[sections.length - 1]!.toKm;
       const arriveAt = addMs(leave, share * route.durationMin * 60_000);
-      const near = nearestStation(stations, section.mid);
-      const mine = near ? (byStation.get(near.station.id) ?? []) : [];
+      const { nearest, near } = around[index]!;
       const forecast = forecastAt(forecasts[index] ?? null, arriveAt);
       const result = assessFog({
         now,
         arriveAt,
-        stationCity: near?.station.city ?? null,
-        stationDistanceKm: near?.km ?? null,
-        latestReading: newest(mine),
-        sameHourLastNightM: lowestAround(mine, addHours(arriveAt, -24)),
+        stationDistanceKm: nearest?.km ?? null,
+        latestReading: latest[index]!,
+        dayEarlier: firstWith(near, (readings, station) => lowestAround(readings, addHours(arriveAt, -24), DAY_EARLIER_SLACK_H[station.kind])),
         forecastVisibilityM: forecast.visibilityM,
         forecastHumidityPct: forecast.humidityPct,
       });
@@ -139,7 +159,7 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
         mid: { lat: round(section.mid[1]), lon: round(section.mid[0]) },
         arriveAt,
         ...result,
-        nearestStation: near ? { id: near.station.id, city: near.station.city, distanceKm: Math.round(near.km) } : null,
+        nearestStation: nearest ? { id: nearest.station.id, city: nearest.station.city, distanceKm: Math.round(nearest.km) } : null,
       };
     });
     return { departAt: leave, stretches, summary: summarise(stretches) };
@@ -158,6 +178,7 @@ export function buildPlan(inputs: PlanInputs): TripPlan {
     options,
     // With part of the forecast missing, a later time can look better only because we know less.
     suggestion: forecastMissingKm > 0 ? null : suggest(options),
+    stops: [],
     forecastMissingKm,
     dataUpdatedAt: newest(known)?.observedAt ?? null,
     plannedAt: now,
@@ -187,9 +208,9 @@ function newest(readings: Reading[]): Reading | null {
 }
 
 /** Lowest reading near a past moment, or null if nothing was reported around then. */
-export function lowestAround(readings: Reading[], at: string): number | null {
-  const close = readings.filter((r) => Math.abs(hoursBetween(r.observedAt, at)) <= SAME_HOUR_SLACK_H);
-  return close.length ? Math.min(...close.map((r) => r.visibilityM)) : null;
+function lowestAround(readings: Reading[], at: string, slackH: number): Reading | null {
+  const close = readings.filter((r) => Math.abs(hoursBetween(r.observedAt, at)) <= slackH);
+  return close.reduce<Reading | null>((a, b) => (!a || b.visibilityM < a.visibilityM ? b : a), null);
 }
 
 /** The worse of the forecast hours either side of a moment, or nulls when either is missing. */

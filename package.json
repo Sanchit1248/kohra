@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "score": "tsx scripts/score.ts",
+    "score:offices": "tsx scripts/scoreOffices.ts",
+    "stops": "tsx scripts/buildStops.ts",
     "replay": "tsx scripts/buildReplay.ts"
   },
   "dependencies": {

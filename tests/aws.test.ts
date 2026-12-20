@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CalculateRoutesCommandOutput, GeoRoutesClient } from "@aws-sdk/client-geo-routes";
 import { amazonLocationRoute, toRoute } from "../server/amazonLocation";
-import { packTrip, unpackTrip } from "../server/dynamo";
+import { packReading, packTrip, unpackReading, unpackTrip } from "../server/dynamo";
 import { cachedForecast } from "../server/forecastCache";
 import { memoryStore, type SavedTrip } from "../server/store";
 import type { Route } from "../shared/types";
@@ -42,6 +42,12 @@ describe("storage", () => {
   };
   it("packs a trip without losing anything", () => {
     expect(unpackTrip(packTrip(trip))).toEqual(trip);
+  });
+  it("keeps offices together, and gives every reading back unchanged", () => {
+    const airport = { stationId: "VIDP", observedAt: "2026-12-20T03:00:00.000Z", visibilityM: 100 };
+    const office = { ...airport, stationId: "42189" };
+    expect(packReading(office)).toMatchObject({ stationId: "OFFICES", observedAt: "2026-12-20T03:00:00.000Z|42189" });
+    expect([airport, office].map((r) => unpackReading(packReading(r)))).toEqual([airport, office]);
   });
   it("doesn't restart alerts someone just stopped", async () => {
     const store = memoryStore();

@@ -1,15 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatVisibility } from "../shared/fogRules";
 import { istClock } from "../shared/time";
 import type { Stretch } from "../shared/types";
 import { LEVELS } from "./levels";
+import { Mirror } from "./Mirror";
 import { Windscreen } from "./Windscreen";
+
+/** This spot on the road, for one leaving time. */
+export interface Side {
+  departAt: string;
+  at: string;
+  stretch: Stretch;
+}
 
 interface Props {
   stretches: Stretch[];
   total: number;
   km: number;
-  at: string;
+  /** One leaving time, or two to compare: left and right halves of the glass. */
+  sides: Side[];
+  /** The side the rest of the page is about. */
+  active: number;
   stops: { name: string; km: number }[];
   onMove(km: number | ((now: number) => number)): void;
 }
@@ -17,10 +28,13 @@ interface Props {
 const DRIVE_MS = 16_000;
 
 /** The trip as a drive: a windscreen, and a road you can slide along. */
-export function Drive({ stretches, total, km, at, stops, onMove }: Props) {
+export function Drive({ stretches, total, km, sides, active, stops, onMove }: Props) {
   const [playing, setPlaying] = useState(false);
-  const stretch = stretches.find((s) => km <= s.toKm) ?? stretches[stretches.length - 1]!;
-  const view = viewOf(stretch);
+  const glass = useRef<HTMLDivElement>(null);
+  const { at, stretch } = sides[active]!;
+  const views = sides.map((side) => viewOf(side.stretch));
+  const view = views[active]!;
+  const split = sides.length === 2;
 
   useEffect(() => {
     if (!playing) return;
@@ -52,16 +66,27 @@ export function Drive({ stretches, total, km, at, stops, onMove }: Props) {
 
   return (
     <div className="drive">
-      <div className="glass">
-        <Windscreen
-          visibilityM={view.visibilityM}
-          at={at}
-          travelled={km}
-          kmLeft={Math.round(total - km)}
-          label={`Illustration of the road ahead. ${view.title}`}
-        />
-        {view.visibilityM === null && <p className="glass-note">No reading for this stretch</p>}
+      <div className="glass" ref={glass}>
+        {sides.map((side, i) => (
+          <div key={i} className="half" data-half={split ? i : undefined}>
+            <Windscreen
+              visibilityM={views[i]!.visibilityM}
+              at={side.at}
+              travelled={km}
+              kmLeft={Math.round(total - km)}
+              label={`Illustration of the road ahead if you leave at ${istClock(side.departAt)}. ${views[i]!.title}`}
+            />
+            {split && (
+              <p className="half-tag" data-active={i === active}>
+                <strong>Leave {istClock(side.departAt)}</strong>
+                {views[i]!.short}
+              </p>
+            )}
+          </div>
+        ))}
+        {!split && view.visibilityM === null && <p className="glass-note">No reading for this stretch</p>}
       </div>
+      <Mirror glass={glass} visibilityM={view.visibilityM} at={at} level={stretch.level} />
 
       <div className="dash">
         <div className="dash-read">
@@ -113,18 +138,19 @@ export function Drive({ stretches, total, km, at, stops, onMove }: Props) {
 }
 
 /** What the picture shows and what it is based on. The numbers come from evidence, not a prediction. */
-function viewOf({ level, evidence, reasons }: Stretch): { visibilityM: number | null; title: string; why: string } {
+function viewOf({ level, evidence, reasons }: Stretch): { visibilityM: number | null; title: string; short: string; why: string } {
   const why = `${reasons.join(". ")}.`;
-  if (level === "NOT_SURE") return { visibilityM: null, title: "We can't tell how far you'd see.", why };
+  if (level === "NOT_SURE") return { visibilityM: null, title: "We can't tell how far you'd see.", short: "Can't tell", why };
   if (!evidence) {
     // Damp air alone gives no distance, so the picture is only an example.
     const example = level === "HIGH" ? 300 : 800;
-    return { visibilityM: example, title: `Drawn at ${formatVisibility(example)}, as an example.`, why };
+    return { visibilityM: example, title: `Drawn at ${formatVisibility(example)}, as an example.`, short: "Damp air", why };
   }
   const seen = formatVisibility(evidence.visibilityM);
   const distance = evidence.visibilityM > 5000 ? "You'd see a long way" : seen.startsWith("under") ? `You'd see ${seen}` : `You'd see about ${seen}`;
   const basis = { now: "if it stays as it is now", lastNight: "if it's like a day earlier", forecast: "if the forecast is right" }[evidence.from];
-  return { visibilityM: evidence.visibilityM, title: `${distance}, ${basis}.`, why };
+  const short = evidence.visibilityM > 5000 ? "Over 5 km" : seen.startsWith("under") ? "Under 50 m" : `About ${seen}`;
+  return { visibilityM: evidence.visibilityM, title: `${distance}, ${basis}.`, short, why };
 }
 
 function roundToMinutes(iso: string, minutes: number): string {

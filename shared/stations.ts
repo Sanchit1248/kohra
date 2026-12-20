@@ -1,7 +1,9 @@
 import type { Station } from "./types";
 
-/** Airports that published live visibility when we checked on 19 December 2026. */
-export const STATIONS: Station[] = [
+type Place = Omit<Station, "kind">;
+
+/** Airports in and around north India that publish live visibility, checked on 19 and 20 December 2026. */
+const AIRPORTS: Place[] = [
   { id: "VIDP", city: "Delhi", lat: 28.567, lon: 77.117 },
   { id: "VIDD", city: "Delhi Safdarjung", lat: 28.583, lon: 77.211 },
   { id: "VIAG", city: "Agra", lat: 27.156, lon: 77.961 },
@@ -14,4 +16,107 @@ export const STATIONS: Station[] = [
   { id: "VEBN", city: "Varanasi", lat: 25.452, lon: 82.859 },
   { id: "VIDN", city: "Dehradun", lat: 30.19, lon: 78.18 },
   { id: "VIJU", city: "Jammu", lat: 32.689, lon: 74.837 },
+  { id: "VIPT", city: "Pantnagar", lat: 29.033, lon: 79.474 },
+  { id: "VEAY", city: "Ayodhya", lat: 26.748, lon: 82.162 },
+  { id: "VEGK", city: "Gorakhpur", lat: 26.74, lon: 83.451 },
+  { id: "VEKI", city: "Kushinagar", lat: 26.776, lon: 83.889 },
+  { id: "VEGY", city: "Gaya", lat: 24.744, lon: 84.951 },
+  { id: "VEKO", city: "Khajuraho", lat: 24.817, lon: 79.919 },
+  { id: "VIKG", city: "Kishangarh", lat: 26.591, lon: 74.816 },
+  { id: "VIKO", city: "Kota", lat: 25.163, lon: 75.849 },
+  { id: "VIGG", city: "Kangra", lat: 32.165, lon: 76.263 },
+  { id: "VIBR", city: "Kullu", lat: 31.876, lon: 77.154 },
+  { id: "VEDO", city: "Deoghar", lat: 24.446, lon: 86.707 },
+  { id: "VEBD", city: "Siliguri", lat: 26.681, lon: 88.329 },
 ];
+
+/**
+ * Government weather offices, by their world station number. They report visibility every few hours,
+ * many only in the morning and evening. Offices beside an airport that reports steadily are left out.
+ */
+const OFFICES: Place[] = [
+  { id: "42056", city: "Jammu", lat: 32.67, lon: 74.83 },
+  { id: "42062", city: "Dharmsala", lat: 32.27, lon: 76.38 },
+  { id: "42065", city: "Manali", lat: 32.27, lon: 77.17 },
+  { id: "42071", city: "Amritsar", lat: 31.71, lon: 74.8 },
+  { id: "42077", city: "Una", lat: 31.47, lon: 76.27 },
+  { id: "42078", city: "Mandi", lat: 31.72, lon: 76.97 },
+  { id: "42079", city: "Sundernagar", lat: 31.53, lon: 76.9 },
+  { id: "42083", city: "Shimla", lat: 31.1, lon: 77.17 },
+  { id: "42099", city: "Ludhiana", lat: 30.87, lon: 75.93 },
+  { id: "42101", city: "Patiala", lat: 30.33, lon: 76.47 },
+  { id: "42103", city: "Ambala", lat: 30.38, lon: 76.77 },
+  { id: "42111", city: "Dehradun", lat: 30.32, lon: 78.03 },
+  { id: "42114", city: "Tehri", lat: 30.4, lon: 78.48 },
+  { id: "42123", city: "Sri Ganganagar", lat: 29.92, lon: 73.92 },
+  { id: "42131", city: "Hisar", lat: 29.18, lon: 75.75 },
+  { id: "42139", city: "Meerut", lat: 29.02, lon: 77.72 },
+  { id: "42143", city: "Najibabad", lat: 29.62, lon: 78.38 },
+  { id: "42147", city: "Mukteshwar", lat: 29.47, lon: 79.65 },
+  { id: "42165", city: "Bikaner", lat: 28, lon: 73.3 },
+  { id: "42170", city: "Churu", lat: 28.25, lon: 74.92 },
+  { id: "42174", city: "Pilani", lat: 28.33, lon: 75.58 },
+  { id: "42176", city: "Rohtak", lat: 28.83, lon: 76.58 },
+  { id: "42187", city: "Moradabad", lat: 28.83, lon: 78.75 },
+  { id: "42189", city: "Bareilly", lat: 28.42, lon: 79.45 },
+  { id: "42249", city: "Sikar", lat: 27.62, lon: 75.13 },
+  { id: "42255", city: "Alwar", lat: 27.5, lon: 76.58 },
+  { id: "42262", city: "Aligarh", lat: 27.88, lon: 78.07 },
+  { id: "42266", city: "Shahjahanpur", lat: 27.88, lon: 79.9 },
+  { id: "42270", city: "Lakhimpur Kheri", lat: 27.9, lon: 80.8 },
+  { id: "42271", city: "Hardoi", lat: 27.38, lon: 80.17 },
+  { id: "42273", city: "Bahraich", lat: 27.57, lon: 81.6 },
+  { id: "42279", city: "Basti", lat: 26.8, lon: 82.73 },
+  { id: "42296", city: "Kalimpong", lat: 27.07, lon: 88.47 },
+  { id: "42339", city: "Jodhpur", lat: 26.25, lon: 73.05 },
+  { id: "42343", city: "Ajmer", lat: 26.45, lon: 74.62 },
+  { id: "42364", city: "Etawah", lat: 26.92, lon: 79.06 },
+  { id: "42367", city: "Kanpur", lat: 26.4, lon: 80.41 },
+  { id: "42381", city: "Azamgarh", lat: 26.05, lon: 83.22 },
+  { id: "42383", city: "Motihari", lat: 26.67, lon: 84.92 },
+  { id: "42387", city: "Muzaffarpur", lat: 26.12, lon: 85.4 },
+  { id: "42393", city: "Supaul", lat: 26.13, lon: 86.58 },
+  { id: "42395", city: "Forbesganj", lat: 26.3, lon: 87.27 },
+  { id: "42441", city: "Jawai Dam", lat: 25.08, lon: 73.08 },
+  { id: "42447", city: "Bhilwara", lat: 25.35, lon: 74.63 },
+  { id: "42456", city: "Sheopur", lat: 25.67, lon: 76.68 },
+  { id: "42459", city: "Shivpuri", lat: 25.33, lon: 77.65 },
+  { id: "42460", city: "Datia", lat: 25.67, lon: 78.47 },
+  { id: "42463", city: "Jhansi", lat: 25.49, lon: 78.56 },
+  { id: "42467", city: "Nowgong", lat: 25.07, lon: 79.45 },
+  { id: "42468", city: "Orai", lat: 25.98, lon: 79.5 },
+  { id: "42469", city: "Hamirpur", lat: 25.95, lon: 80.15 },
+  { id: "42471", city: "Fatehpur", lat: 25.93, lon: 80.83 },
+  { id: "42473", city: "Banda", lat: 25.47, lon: 80.37 },
+  { id: "42482", city: "Ghazipur", lat: 25.4, lon: 83.55 },
+  { id: "42488", city: "Chapra", lat: 25.78, lon: 84.73 },
+  { id: "42498", city: "Bhagalpur", lat: 25.23, lon: 86.95 },
+  { id: "42500", city: "Purnea", lat: 25.78, lon: 87.47 },
+  { id: "42503", city: "Malda", lat: 25.03, lon: 88.13 },
+  { id: "42546", city: "Chittorgarh", lat: 24.88, lon: 74.63 },
+  { id: "42557", city: "Rajgarh", lat: 24, lon: 76.72 },
+  { id: "42559", city: "Guna", lat: 24.65, lon: 77.32 },
+  { id: "42562", city: "Tikamgarh", lat: 24.77, lon: 78.83 },
+  { id: "42567", city: "Khajuraho", lat: 24.98, lon: 79.92 },
+  { id: "42571", city: "Satna", lat: 24.57, lon: 80.83 },
+  { id: "42574", city: "Rewa", lat: 24.53, lon: 81.3 },
+  { id: "42577", city: "Sidhi", lat: 24.42, lon: 81.87 },
+  { id: "42587", city: "Daltonganj", lat: 24.05, lon: 84.07 },
+  { id: "42588", city: "Dehri", lat: 24.92, lon: 84.18 },
+  { id: "42671", city: "Sagar", lat: 23.85, lon: 78.75 },
+  { id: "42674", city: "Damoh", lat: 23.83, lon: 79.45 },
+  { id: "42679", city: "Umaria", lat: 23.53, lon: 80.88 },
+  { id: "42708", city: "Santiniketan", lat: 23.65, lon: 87.7 },
+];
+
+export const STATIONS: Station[] = [
+  ...AIRPORTS.map((s) => ({ ...s, kind: "airport" as const })),
+  ...OFFICES.map((s) => ({ ...s, kind: "office" as const })),
+];
+
+export const AIRPORT_IDS = AIRPORTS.map((s) => s.id);
+export const OFFICE_IDS = new Set(OFFICES.map((s) => s.id));
+export const STATION_BY_ID = new Map(STATIONS.map((s) => [s.id, s]));
+
+/** "Agra airport" or "Bareilly weather office". */
+export const stationName = ({ city, kind }: Station) => `${city} ${kind === "airport" ? "airport" : "weather office"}`;

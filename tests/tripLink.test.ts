@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { readTripHash, tripHash } from "../src/tripLink";
+import { describe, expect, it, vi } from "vitest";
+import { lastTrip, readTripHash, rememberTrip, tripHash } from "../src/tripLink";
 
 const trip = {
   origin: { name: "Delhi", lat: 28.614, lon: 77.209 },
@@ -12,6 +12,20 @@ describe("trip links", () => {
   it("opens the same trip that was shared", () => {
     expect(readTripHash(tripHash(trip))).toEqual(trip);
     expect(readTripHash(tripHash({ ...trip, via: undefined }))).toEqual({ ...trip, via: [] });
+  });
+  it("remembers the last trip, and copes when the browser refuses", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
+    expect(lastTrip()).toBeNull();
+    rememberTrip(trip);
+    expect(lastTrip()).toEqual(trip);
+    const refuse = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse });
+    expect(() => rememberTrip(trip)).not.toThrow();
+    expect(lastTrip()).toBeNull();
+    vi.unstubAllGlobals();
   });
   it("ignores links that aren't a complete trip", () => {
     const good = tripHash(trip);

@@ -1,5 +1,5 @@
 import type { LonLat, Place, PointForecast, Reading, Route } from "../shared/types";
-import { STATIONS } from "../shared/stations";
+import { AIRPORT_IDS } from "../shared/stations";
 
 export interface Providers {
   route(points: Place[]): Promise<Route>;
@@ -24,12 +24,12 @@ const READINGS_TIMEOUT_MS = 6_000;
 const FORECAST_TIMEOUT_MS = 4_500;
 
 /** Tries again after each wait. A busy free service often answers a second or two later. */
-async function getJson(url: string, timeoutMs = 12_000, waitsMs = [300]): Promise<unknown> {
+export async function request<T>(url: string, read: (response: Response) => Promise<T>, timeoutMs = 12_000, waitsMs = [300]): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}`);
-      return await response.json();
+      return await read(response);
     } catch (error) {
       const wait = waitsMs[attempt];
       if (wait === undefined) throw error;
@@ -37,6 +37,8 @@ async function getJson(url: string, timeoutMs = 12_000, waitsMs = [300]): Promis
     }
   }
 }
+
+const getJson = (url: string, timeoutMs?: number, waitsMs?: number[]): Promise<unknown> => request(url, (r) => r.json(), timeoutMs, waitsMs);
 
 // ---------- Airport readings
 
@@ -61,8 +63,7 @@ export function parseMetars(rows: unknown): Reading[] {
 }
 
 export async function fetchReadings(hours = 30): Promise<Reading[]> {
-  const ids = STATIONS.map((s) => s.id).join(",");
-  const rows = await getJson(`https://aviationweather.gov/api/data/metar?ids=${ids}&format=json&hours=${hours}`, READINGS_TIMEOUT_MS);
+  const rows = await getJson(`https://aviationweather.gov/api/data/metar?ids=${AIRPORT_IDS.join(",")}&format=json&hours=${hours}`, READINGS_TIMEOUT_MS);
   return parseMetars(rows);
 }
 

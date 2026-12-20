@@ -10,9 +10,11 @@ It's 9 pm in Delhi. A family plans to drive to Lucknow at 5 am. Kohra checks the
 
 1. Gets the road route and splits it into stretches of about 20 km.
 2. Works out when you'd reach each stretch.
-3. Checks the fog forecast, humidity, and live visibility readings from 12 airports. Airports are our fog sensors; this is not about flights.
+3. Checks the fog forecast, humidity, and visibility readings from 24 airports and 72 government weather offices. Airports are our fog sensors; this is not about flights.
 4. Applies fixed rules ([shared/fogRules.ts](shared/fogRules.ts)) to say **fog likely**, **fog possible**, **not sure** or **no fog signs**, always with the reason.
 5. Every 30 minutes, rechecks the trips people are watching and sends a Telegram message if the risk changes. Alerts stay off until a Telegram bot is connected (see below).
+
+It also shows the **last fuel pump before the fog**, on your side of the road, and a **Fog now** map that plays back the last 24 hours of fog, town by town. The windscreen puts two leaving times side by side, so you can see the difference.
 
 If the forecast doesn't load, the site says so and suggests nothing, instead of guessing. Any trip can be shared as a link.
 
@@ -28,7 +30,9 @@ Scored on 7,740 hours from last winter at six airports, 726 of them with dense f
 | 5 hours before | 96% | 83% | 86% |
 | 2 hours before | 99% | 97% | 82% |
 
-This is one winter, measured at airports and not on highways. We chose the rules using the same winter, so new results may be worse.
+Away from the big airports we use weather offices. At eight of them last winter (3,309 reports, 372 with dense fog), the evening check warned about 87% of dense fog, up from 51% with the forecast alone. Of all warnings, 67% were right, down from 74%. Run `npm run score:offices` to repeat it.
+
+This is one winter, measured at airports and weather offices, not on highways. We chose the rules using the same winter, so new results may be worse.
 
 ## AWS
 
@@ -37,8 +41,8 @@ This is one winter, measured at airports and not on highways. We chose the rules
 | Amplify | Hosts the website and deploys everything from this repo |
 | API Gateway + Lambda (`api`) | Plans trips, saves watched trips, receives Telegram messages |
 | Amazon Location | Road routes, with OSRM as a fallback |
-| EventBridge + Lambda (`collector`) | Every 30 minutes: saves airport readings, rechecks trips |
-| DynamoDB | Airport readings and watched trips, deleted automatically |
+| EventBridge + Lambda (`collector`) | Every 30 minutes: saves new visibility readings, rechecks trips |
+| DynamoDB | Visibility readings and watched trips, deleted automatically |
 
 ## Run it on your computer
 
@@ -69,4 +73,4 @@ Claude Code (Claude Opus 5.5) for research, code, tests and design.
 
 ## Data
 
-[Open-Meteo](https://open-meteo.com/) (UK Met Office model, CC BY 4.0), [Aviation Weather Center](https://aviationweather.gov/), [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org/).
+[Open-Meteo](https://open-meteo.com/) (UK Met Office model, CC BY 4.0), [Aviation Weather Center](https://aviationweather.gov/), [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/), Indian weather office reports through [Ogimet](https://www.ogimet.com/), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org/).

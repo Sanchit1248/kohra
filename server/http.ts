@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { thinLine } from "../shared/geo";
 import type { PlanResponse, TripRequest } from "../shared/types";
+import { fogTimeline } from "./fogNow";
 import { parseTripRequest, planTrip } from "./planTrip";
 import { UserError, type Providers } from "./providers";
 import type { SavedTrip, Store } from "./store";
@@ -38,6 +39,7 @@ export async function handleApi(request: ApiRequest, deps: ApiDeps): Promise<Api
       throw new UserError("That request isn't valid JSON.");
     }
     if (request.path === "/trips/plan") return { status: 200, body: await plan(body, deps) };
+    if (request.path === "/fog/now") return { status: 200, body: fogTimeline(await deps.providers.readings(), deps.now()) };
     if (request.path === "/trips") return { status: 201, body: await save(body, deps) };
     if (request.path === "/telegram/webhook") return await webhook(body, request.headers, deps);
     return { status: 404, body: { error: "Nothing here." } };

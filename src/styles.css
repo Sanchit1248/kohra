@@ -55,8 +55,12 @@ footer strong { color: var(--ink); }
 .status { display: grid; gap: 12px; justify-items: start; margin-top: 20px; }
 .stale { opacity: 0.45; transition: opacity 0.2s; }
 
-.trip-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; padding-bottom: clamp(14px, 2.4vw, 20px); border-bottom: 2px solid var(--line); }
-.trip-bar > div { flex: 1; min-width: 0; }
+.trip-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 20px; padding-bottom: clamp(14px, 2.4vw, 20px); border-bottom: 2px solid var(--line); }
+.trip-bar h1 { grid-column: 1 / -1; }
+.trip-help { display: flex; flex-wrap: wrap; gap: 0 22px; grid-column: 1 / -1; }
+.trip-help button { min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.trip-help button:hover { text-decoration-color: currentcolor; }
+.trip-help button:disabled { color: var(--ink-soft); cursor: progress; }
 .trip-bar p { color: var(--ink-soft); }
 .trip-form { display: grid; gap: 14px; padding-block: 18px; align-items: end; border-bottom: 2px solid var(--line); }
 .field { position: relative; display: grid; gap: 4px; }
@@ -214,3 +218,67 @@ td[data-fog="fog"] { background: #c3ccd1; }
   .map { position: sticky; top: 16px; height: min(620px, calc(100vh - 32px)); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Blue service sign, as seen before a fuel pump on an Indian highway */
+.sign { display: grid; grid-template-columns: auto 1fr; gap: 14px 18px; align-items: start; padding: 16px 18px; border-radius: 8px; background: #0b4a8f; color: #fff; box-shadow: inset 0 0 0 4px #0b4a8f, inset 0 0 0 6px #fff; }
+.sign svg { width: clamp(48px, 9vw, 68px); }
+.sign > div { display: grid; gap: 4px; }
+.sign-note { color: #d5e3f2; font-size: 15px; }
+.sign .sign-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.sign-actions button, .sign-actions a { display: inline-grid; align-items: center; min-height: 46px; padding: 2px 16px 0; border: 2px solid #fff; border-radius: 4px; background: none; color: #fff; font-weight: 700; text-decoration: none; }
+.sign-actions button:hover, .sign-actions a:hover { background: #fff; color: #0b4a8f; }
+.sign :focus-visible { outline-color: var(--nh); }
+
+/* Two leaving times in one windscreen: the same truck, seen through each one's fog */
+.half { position: absolute; inset: 0; }
+.half[data-half="1"] { clip-path: inset(0 0 0 50%); }
+.half[data-half="1"]::after { content: ""; position: absolute; inset: 0 auto 0 calc(50% - 1px); width: 4px; background: var(--tarmac); }
+.half-tag { position: absolute; top: 12px; right: calc(50% + 10px); display: grid; padding: 5px 10px 3px; border-radius: 4px; background: rgb(32 39 44 / 0.86); color: var(--stone); font-size: 15px; line-height: 1.25; text-align: right; }
+.half[data-half="1"] .half-tag { right: auto; left: calc(50% + 12px); text-align: left; }
+.half-tag[data-active="true"] strong { color: var(--nh); }
+
+/* A small rear-view mirror that keeps the view in sight further down the page */
+html { scroll-padding-top: 92px; }
+.mirror { position: fixed; z-index: 20; top: 0; left: 50%; display: grid; grid-template-columns: 116px auto; align-items: center; gap: 12px; height: 70px; margin-top: calc(10px + env(safe-area-inset-top)); padding: 5px 18px 5px 5px; border: 0; border-radius: 16px 16px 26px 26px; background: var(--tarmac); color: var(--stone); text-align: left; box-shadow: 0 0 0 2px var(--stone), 0 6px 16px rgb(32 39 44 / 0.35); transform: translate(-50%, -130%); visibility: hidden; transition: transform 0.2s ease-in, visibility 0s 0.2s; }
+.mirror[data-shown="true"] { transform: translate(-50%, 0); visibility: visible; transition: transform 0.28s ease-out; }
+.mirror::before { content: ""; position: absolute; bottom: 100%; left: 50%; width: 10px; height: 40px; margin-left: -5px; background: var(--tarmac); }
+.mirror-glass { height: 60px; overflow: hidden; border-radius: 12px 12px 22px 22px; background: #c3ccd1; }
+.mirror-text { display: grid; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mirror-text > span { color: var(--nh); font-weight: 700; }
+.mirror-text strong::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--c); }
+.mirror-text[data-level="HIGH"] { --c: #ee4a55; }
+.mirror-text[data-level="POSSIBLE"] { --c: #f0a22e; }
+.mirror-text[data-level="NOT_SURE"] { --c: #9aa6ad; }
+.mirror-text[data-level="NO_SIGNS"] { --c: #6fa8dc; }
+
+.fog-now { display: grid; gap: clamp(14px, 2.4vw, 28px); }
+.fog-now > * { min-width: 0; }
+.fog-now .map { height: clamp(260px, 38vh, 420px); }
+.night-control { display: grid; gap: 8px; padding: 12px 14px 8px; background: var(--tarmac); color: var(--stone); border-radius: 0 0 6px 6px; }
+.night-control :focus-visible { outline-color: #fff; }
+.night .glass { height: clamp(120px, 19vw, 230px); }
+.night .dash-read { min-height: 92px; }
+@media (min-width: 620px) { .night-control { grid-template-columns: auto 1fr; gap: 24px; } }
+.night-slider { margin-top: 2px; }
+.night-bars { position: absolute; inset: 0 0 auto; height: 48px; border-bottom: 2px solid #6d7980; }
+.night-bars span { position: absolute; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; width: 3.2%; height: 44px; transform: translateX(-50%); opacity: 0.75; }
+.night-bars span[data-here="true"] { opacity: 1; }
+.night-bars i[data-level] { flex: none; }
+.night-bars i[data-level="HIGH"] { background: #ee4a55; }
+.night-bars i[data-level="POSSIBLE"] { background: #f0a22e; }
+.key i.silent { display: block; background: #a9b5bc; width: 12px; border-radius: 50%; }
+h2.small { font-size: 20px; line-height: 1.25; letter-spacing: 0; }
+@media (min-width: 900px) {
+  .sign { grid-template-columns: auto 1fr auto; align-items: center; }
+  .sign .sign-actions { grid-column: auto; flex-direction: column; text-align: center; }
+  .result .sign { grid-column: 1 / -1; }
+  .fog-now { grid-template-columns: 1.25fr 1fr; grid-template-rows: auto auto 1fr; column-gap: 32px; }
+  .fog-now > .page-intro { grid-column: 1 / -1; }
+  .fog-now-map { grid-row: 2 / 4; }
+  .fog-now .map { position: relative; top: 0; height: clamp(300px, calc(100vh - 290px), 620px); }
+  .fog-now-map { position: sticky; top: 16px; }
+  .fog-now > .drive { grid-column: 2; }
+  /* Over the map, which starts below it, so it never covers the list */
+  .mirror { left: max(27%, 190px); }
+  .map { top: 96px; height: min(620px, calc(100vh - 112px)); }
+}

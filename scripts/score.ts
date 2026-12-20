@@ -1,7 +1,7 @@
 /** Scores the full rules on last winter's data: npm run score */
 import { writeFileSync } from "node:fs";
 import { assessFog } from "../shared/fogRules";
-import { STATIONS } from "../shared/stations";
+import { STATION_BY_ID, stationName } from "../shared/stations";
 import { addHours } from "../shared/time";
 import { ARCHIVED, archivedReadings, dayBeforeForecast } from "./archive";
 
@@ -16,7 +16,7 @@ let notSure = 0;
 let scored = 0;
 
 for (const id of ARCHIVED) {
-  const station = STATIONS.find((s) => s.id === id)!;
+  const place = stationName(STATION_BY_ID.get(id)!);
   const forecast = dayBeforeForecast(id);
   // Lowest reading in each clock hour, as in the first accuracy test.
   const hourly = new Map<string, { visibilityM: number; observedAt: string }>();
@@ -39,10 +39,9 @@ for (const id of ARCHIVED) {
       const { level } = assessFog({
         now,
         arriveAt: time,
-        stationCity: station.city,
         stationDistanceKm: 0,
-        latestReading: hourly.get(now) ?? null,
-        sameHourLastNightM: lastNight.visibilityM,
+        latestReading: hourly.has(now) ? { place, ...hourly.get(now)! } : null,
+        dayEarlier: { place, ...lastNight },
         forecastVisibilityM: visibility,
         forecastHumidityPct: humidity,
       });

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { cumulativeKm, sliceByKm } from "../shared/geo";
+import { STATION_BY_ID } from "../shared/stations";
 import type { LonLat, PointForecast, Reading, Route } from "../shared/types";
 import { handleApi, type ApiDeps } from "../server/http";
 import { buildPlan, parseTripRequest, splitRoad } from "../server/planTrip";
+import { officeVisibility, parseOfficeReports } from "../server/offices";
 import { fetchForecast, parseMetars, parseVisibility } from "../server/providers";
+import { fogTimeline } from "../server/fogNow";
+import { stopsAlong } from "../server/stops";
 import { collect, currentReadings } from "../server/readings";
 import { memoryStore, type SavedTrip } from "../server/store";
 import { decideAlert, watchTrips } from "../server/watch";
@@ -62,6 +66,20 @@ describe("planner", () => {
     expect(result.forecastMissingKm).toBe(100);
   });
 
+  it("uses the nearest place that has the reading it needs", () => {
+    const sections = splitRoad(geometry);
+    const airport = STATION_BY_ID.get("VIDP")!;
+    // Right beside the road, but it reported only at 8:30 am.
+    const office = { ...STATION_BY_ID.get("42176")!, lat: 28.6, lon: 77.1 };
+    const seen = reading("2026-12-19T03:00:00.000Z", 25, office.id);
+    const all = { stations: [airport, office], readings: [...history(4000), seen], forecasts: sections.map(() => forecast(9000, 99)) };
+    const early = plan(all).stretches[0]!;
+    expect(early).toMatchObject({ level: "POSSIBLE", nearestStation: { city: "Rohtak" } });
+    const later = plan({ ...all, departAt: "2026-12-20T02:45:00.000Z" }).stretches[0]!;
+    expect(later).toMatchObject({ level: "HIGH", evidence: { from: "lastNight", visibilityM: 25 } });
+    expect(later.reasons).toContain("Rohtak weather office had under 50 m at this hour a day earlier");
+  });
+
   it("says how much forecast is missing, and suggests nothing on half the facts", () => {
     const humidEarly: PointForecast = { ...forecast(9000, 70), humidityPct: times.map((t) => (t < "2026-12-20T03:00:00.000Z" ? 99 : 70)) };
     const sections = splitRoad(geometry);
@@ -115,25 +133,73 @@ describe("input", () => {
   });
 });
 
+describe("fuel pumps", () => {
+  // Driving north, so the left side is west.
+  const at = (km: number, metresWest: number): [number, number, string, number] => [28.567 + km / 111.32, 77.117 - metresWest / (111_320 * Math.cos((28.7 * Math.PI) / 180)), "HP", 0];
+  it("keeps pumps on the left of the road, in order", () => {
+    const rows = [at(50, 60), at(20, 60), at(30, -60), at(35, 400), at(10, -10)];
+    expect(stopsAlong(geometry, rows).map((s) => s.km)).toEqual([10, 20, 50]);
+    expect(stopsAlong([...geometry].reverse(), rows).map((s) => s.km)).toEqual([70, 90]);
+  });
+  it("keeps the last one of a cluster", () => {
+    expect(stopsAlong(geometry, [at(40.1, 50), at(41, 50), at(43, 50)]).map((s) => s.km)).toEqual([43]);
+  });
+});
+
+describe("fog now", () => {
+  const at = (hours: number) => new Date(Date.parse(now) - hours * 3_600_000).toISOString();
+  it("plays back each town once, hour by hour, and never from the future", () => {
+    // It is exactly 9 pm in India, so "now" is the last whole hour.
+    const { marks, places } = fogTimeline([reading(at(0.5), 3000, "VIAR"), reading(at(12), 25, "42071"), reading(at(40), 10, "VIAR"), reading(at(6), 700, "42189"), reading(at(-1), 5, "VIAR")], now);
+    expect([marks.length, marks[0], marks.at(-1)]).toEqual([24, at(23), now]);
+    expect(places.map((p) => [p.city, p.kind])).toEqual([["Amritsar", "airport"], ["Bareilly", "office"]]);
+    const amritsar = places[0]!.seen;
+    expect([amritsar[23], amritsar[22], amritsar[11], amritsar[8], amritsar[7], amritsar[10]]).toEqual([[3000, 30], null, [25, 0], null, null, null]);
+    expect(places[1]!.seen.slice(16, 23)).toEqual([null, [700, 0], [700, 60], [700, 120], [700, 180], null, null]);
+  });
+  it("ends on this moment when it isn't a whole hour", () => {
+    expect(fogTimeline([], at(-0.4)).marks.slice(-2)).toEqual([now, at(-0.4)]);
+  });
+});
+
+describe("weather office reports", () => {
+  it("reads the visibility code", () => {
+    expect(["90", "91", "94", "05", "60", "//", "55", undefined].map(officeVisibility)).toEqual([25, 100, 1500, 500, 10_000, null, null, null]);
+  });
+  it("keeps offices we know and skips empty reports", () => {
+    const text = ["42189,2026,12,20,03,00,AAXX 20034 42189 32590 60000 11026=", "42189,2026,12,20,06,00,AAXX 20064 42189 NIL=", "42001,2026,12,20,03,00,AAXX 20034 42001 32590 60000=", "Status: no data"];
+    expect(parseOfficeReports(text.join("\n"))).toEqual([{ stationId: "42189", observedAt: "2026-12-20T03:00:00.000Z", visibilityM: 25 }]);
+  });
+});
+
 describe("collector", () => {
-  it("fills in history first, then asks for less", async () => {
+  const none = async () => [] as Reading[];
+  const down = async () => Promise.reject(new Error("down"));
+  it("fills in office history first, then asks for less, and saves only what is new", async () => {
     const store = memoryStore();
-    const fetchLive = vi.fn(async () => history(4000));
-    await collect(store, now, fetchLive);
-    await collect(store, now, fetchLive);
-    expect(fetchLive.mock.calls).toEqual([[30], [3]]);
-    expect(await currentReadings(store, now, fetchLive)).toHaveLength(61);
-    expect(fetchLive).toHaveBeenCalledTimes(2);
+    const put = vi.spyOn(store, "putReadings");
+    const sources = { airports: vi.fn(async () => history(4000)), offices: vi.fn(async (_hours: number) => [reading("2026-12-18T15:00:00.000Z", 100, "42189")]) };
+    expect(await collect(store, now, sources)).toBe(62);
+    expect(await collect(store, now, sources)).toBe(0);
+    expect(sources.offices.mock.calls).toEqual([[30], [7]]);
+    expect(put.mock.lastCall![0]).toEqual([]);
+    expect(await currentReadings(store, now, sources)).toHaveLength(62);
+    expect(sources.airports).toHaveBeenCalledTimes(2);
+  });
+  it("keeps airport readings when the offices are down, and the other way round", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await collect(memoryStore(), now, { airports: async () => history(4000), offices: down })).toBe(61);
+    expect(await collect(memoryStore(), now, { airports: down, offices: async () => [reading(now, 100, "42189")] })).toBe(1);
   });
   it("falls back to live data when saved readings are old, and survives an outage", async () => {
     const broken = { ...memoryStore(), recentReadings: async () => Promise.reject(new Error("no table")) };
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
-    expect(await currentReadings(broken, now, async () => history(100))).toHaveLength(61);
+    expect(await currentReadings(broken, now, { airports: async () => history(100), offices: none })).toHaveLength(61);
     const store = memoryStore();
     await store.putReadings(history(4000));
     const later = "2026-12-19T18:00:00.000Z";
-    expect(await currentReadings(store, later, async () => [reading(later, 100)])).toEqual([reading(later, 100)]);
-    expect((await currentReadings(store, later, async () => Promise.reject(new Error("down")))).length).toBeGreaterThan(0);
+    expect(await currentReadings(store, later, { airports: async () => [reading(later, 100)], offices: none })).toContainEqual(reading(later, 100));
+    expect((await currentReadings(store, later, { airports: down, offices: down })).length).toBeGreaterThan(0);
   });
 });
 

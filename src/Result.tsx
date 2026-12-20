@@ -4,6 +4,7 @@ import { cumulativeKm, distanceKm } from "../shared/geo";
 import { addMs, istClock, istDay } from "../shared/time";
 import type { DepartureOption, LonLat, Place, RiskSummary, Stretch, TripPlan } from "../shared/types";
 import { Drive } from "./Drive";
+import { LastStop } from "./LastStop";
 import { LEVEL_ORDER, LEVELS } from "./levels";
 
 // The map library is large, so the answer shows before it loads.
@@ -26,8 +27,16 @@ export function Result({ plan, places, children }: Props) {
   const suggested = plan.suggestion ? plan.options.findIndex((o) => o.departAt === plan.suggestion!.departAt) : -1;
   const better = suggested > 0 && picked !== suggested ? plan.options[suggested]! : null;
   const stops = useMemo(() => placeStops(plan.geometry, total, places), [plan.geometry, total, places]);
-  const at = addMs(option.departAt, (km / total) * plan.durationMin * 60_000);
-  const here = option.stretches.find((s) => km <= s.toKm) ?? option.stretches[option.stretches.length - 1]!;
+  const sideOf = ({ departAt, stretches }: DepartureOption) => ({
+    departAt,
+    at: addMs(departAt, (km / total) * plan.durationMin * 60_000),
+    stretch: stretches.find((s) => km <= s.toKm) ?? stretches[stretches.length - 1]!,
+  });
+  // The asked-for time on the left, against the picked one, or the best one until something is picked.
+  const other = picked > 0 ? option : suggested > 0 ? plan.options[suggested]! : null;
+  const sides = other ? [sideOf(plan.options[0]!), sideOf(other)] : [sideOf(option)];
+  const active = picked > 0 ? 1 : 0;
+  const here = sides[active]!.stretch;
   const goTo = useCallback((s: Stretch) => setKm((s.fromKm + s.toKm) / 2), []);
 
   return (
@@ -45,7 +54,9 @@ export function Result({ plan, places, children }: Props) {
         {children}
       </div>
 
-      <Drive stretches={option.stretches} total={total} km={km} at={at} stops={stops} onMove={setKm} />
+      <Drive stretches={option.stretches} total={total} km={km} sides={sides} active={active} stops={stops} onMove={setKm} />
+
+      <LastStop plan={plan} option={option} onShow={setKm} />
 
       <div className="stones-wrap">
         <div className="stones-head">

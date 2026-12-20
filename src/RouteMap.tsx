@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import { LngLatBounds, Marker, type GeoJSONSource, type Map as MapLibre } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { cumulativeKm, pointAtKm, sliceByKm } from "../shared/geo";
 import type { LonLat, Stretch } from "../shared/types";
 import { LEVELS } from "./levels";
-
-setWorkerUrl(workerUrl);
-
-const STYLE = "https://tiles.openfreemap.org/styles/positron";
+import { createMap } from "./mapBase";
 
 interface Props {
   geometry: LonLat[];
@@ -50,20 +46,12 @@ export function RouteMap({ geometry, stretches, share, onPick }: Props) {
   useEffect(() => {
     let instance: MapLibre;
     try {
-      instance = new MapLibre({
-        container: box.current!,
-        style: STYLE,
-        center: [79, 27.7],
-        zoom: 5.5,
-        attributionControl: { compact: true },
-        cooperativeGestures: true,
-      });
+      instance = createMap(box.current!);
     } catch {
       setFailed(true);
       return;
     }
     map.current = instance;
-    instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
     instance.on("load", () => {
       instance.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const layout = { "line-cap": "butt", "line-join": "round" } as const;

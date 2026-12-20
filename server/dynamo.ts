@@ -1,10 +1,12 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { BatchWriteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
-import { STATIONS } from "../shared/stations";
+import { AIRPORT_IDS, OFFICE_IDS } from "../shared/stations";
 import type { Reading } from "../shared/types";
 import type { SavedTrip, Store } from "./store";
 
+/** All weather offices share one partition, so a plan needs one query for them instead of 70. */
+const OFFICES = "OFFICES";
 const READING_DAYS = 3;
 const BATCH = 25;
 
@@ -18,6 +20,18 @@ export function unpackTrip(item: Record<string, unknown>): SavedTrip {
   return { ...trip, ...JSON.parse(gunzipSync(packed as Uint8Array).toString("utf8")) } as SavedTrip;
 }
 
+export function packReading(r: Reading) {
+  const expiresAt = Math.floor(Date.parse(r.observedAt) / 1000) + READING_DAYS * 86_400;
+  if (!OFFICE_IDS.has(r.stationId)) return { ...r, expiresAt };
+  return { stationId: OFFICES, observedAt: `${r.observedAt}|${r.stationId}`, visibilityM: r.visibilityM, expiresAt };
+}
+
+export function unpackReading({ stationId, observedAt, visibilityM }: Reading): Reading {
+  if (stationId !== OFFICES) return { stationId, observedAt, visibilityM };
+  const [at, office] = observedAt.split("|") as [string, string];
+  return { stationId: office, observedAt: at, visibilityM };
+}
+
 export function dynamoStore(readingsTable: string, tripsTable: string): Store {
   const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 
@@ -27,7 +41,7 @@ export function dynamoStore(readingsTable: string, tripsTable: string): Store {
       const unique = [...new Map(readings.map((r) => [`${r.stationId}|${r.observedAt}`, r])).values()];
       for (let i = 0; i < unique.length; i += BATCH) {
         let pending = unique.slice(i, i + BATCH).map((r) => ({
-          PutRequest: { Item: { ...r, expiresAt: Math.floor(Date.parse(r.observedAt) / 1000) + READING_DAYS * 86_400 } },
+          PutRequest: { Item: packReading(r) },
         }));
         for (let attempt = 0; pending.length > 0; attempt++) {
           if (attempt === 5) throw new Error(`${pending.length} readings were not saved`);
@@ -39,18 +53,18 @@ export function dynamoStore(readingsTable: string, tripsTable: string): Store {
     },
 
     async recentReadings(since) {
-      const perStation = await Promise.all(
-        STATIONS.map((station) =>
+      const found = await Promise.all(
+        [...AIRPORT_IDS, OFFICES].map((id) =>
           db.send(
             new QueryCommand({
               TableName: readingsTable,
               KeyConditionExpression: "stationId = :id AND observedAt >= :since",
-              ExpressionAttributeValues: { ":id": station.id, ":since": since },
+              ExpressionAttributeValues: { ":id": id, ":since": since },
             }),
           ),
         ),
       );
-      return perStation.flatMap((r) => (r.Items ?? []) as Reading[]);
+      return found.flatMap((r) => (r.Items ?? []) as Reading[]).map(unpackReading);
     },
 
     async saveTrip(trip) {

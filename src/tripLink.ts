@@ -21,6 +21,23 @@ export function readTripHash(hash: string): TripRequest | null {
   return { origin, destination, via: via as Place[], departAt: new Date(at).toISOString() };
 }
 
+const SAVED = "kohra.trip";
+
+/** Kept only in this browser. Private windows may refuse, which is fine. */
+export function rememberTrip(trip: TripRequest): void {
+  try {
+    localStorage.setItem(SAVED, tripHash(trip));
+  } catch {}
+}
+
+export function lastTrip(): TripRequest | null {
+  try {
+    return readTripHash(localStorage.getItem(SAVED) ?? "");
+  } catch {
+    return null;
+  }
+}
+
 const write = ({ name, lat, lon }: Place) => `${lat.toFixed(4)},${lon.toFixed(4)},${name}`;
 
 function read(text: string | null): Place | null {

@@ -34,7 +34,7 @@ const http = new HttpApi(web, "Http", {
   corsPreflight: { allowOrigins: ["*"], allowMethods: [CorsHttpMethod.POST], allowHeaders: ["content-type"], maxAge: Duration.hours(1) },
 });
 const integration = new HttpLambdaIntegration("Api", backend.api.resources.lambda);
-for (const path of ["/trips/plan", "/trips", "/telegram/webhook"]) http.addRoutes({ path, methods: [HttpMethod.POST], integration });
+for (const path of ["/trips/plan", "/fog/now", "/trips", "/telegram/webhook"]) http.addRoutes({ path, methods: [HttpMethod.POST], integration });
 
 // A ceiling on cost and on the free weather services we depend on.
 const stage = http.defaultStage!.node.defaultChild as CfnStage;

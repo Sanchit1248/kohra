@@ -46,7 +46,34 @@ export function TripForm({ initial, busy, onPlan }: Props) {
   const [destination, setDestination] = useState<Place | null>(initial.destination);
   const [departAt, setDepartAt] = useState(initial.departAt);
   const [error, setError] = useState("");
+  const [locating, setLocating] = useState(false);
+  // The place boxes keep their own text, so replace them when we fill them in.
+  const [filled, setFilled] = useState(0);
   const today = istDay(new Date().toISOString());
+
+  const swap = () => {
+    setOrigin(destination);
+    setDestination(origin);
+    setFilled(filled + 1);
+  };
+
+  const locate = () => {
+    setError("");
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        // To about 1 km: enough for a road, and it doesn't put someone's house in a shared link.
+        setOrigin({ name: "My location", lat: Number(coords.latitude.toFixed(2)), lon: Number(coords.longitude.toFixed(2)) });
+        setFilled((n) => n + 1);
+        setLocating(false);
+      },
+      () => {
+        setError("We couldn't get your location. Type your town instead.");
+        setLocating(false);
+      },
+      { timeout: 10_000, maximumAge: 600_000 },
+    );
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -60,9 +87,19 @@ export function TripForm({ initial, busy, onPlan }: Props) {
 
   return (
     <form className="trip-form" onSubmit={submit} noValidate>
-      <PlaceInput label="From" value={origin} onChange={setOrigin} />
+      <div className="trip-help">
+        {"geolocation" in navigator && (
+          <button type="button" onClick={locate} disabled={locating}>
+            {locating ? "Finding you…" : "Start from my location"}
+          </button>
+        )}
+        <button type="button" onClick={swap}>
+          Swap start and end
+        </button>
+      </div>
+      <PlaceInput key={`from${filled}`} label="From" value={origin} onChange={setOrigin} />
       <PlaceInput label="Through" value={via} onChange={setVia} optional />
-      <PlaceInput label="To" value={destination} onChange={setDestination} />
+      <PlaceInput key={`to${filled}`} label="To" value={destination} onChange={setDestination} />
       <div className="field">
         <label htmlFor="depart">Leaving</label>
         <select id="depart" value={departAt} onChange={(e) => setDepartAt(e.target.value)}>

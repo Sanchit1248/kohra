@@ -3,16 +3,18 @@ import { istClock, istDay } from "../shared/time";
 import type { PlanResponse, TripRequest } from "../shared/types";
 import { Accuracy } from "./Accuracy";
 import { planTrip, watchTrip } from "./api";
+import { FogNow } from "./FogNow";
 import { Replay } from "./Replay";
 import { Result } from "./Result";
 import { ShareButton } from "./ShareButton";
 import { demoTrip, TripForm, withUsableTime } from "./TripForm";
-import { readTripHash, tripHash } from "./tripLink";
+import { lastTrip, readTripHash, rememberTrip, tripHash } from "./tripLink";
 import { Windscreen } from "./Windscreen";
 
 const PAGES = [
-  ["#trip", "Your trip"],
-  ["#replay", "A foggy night"],
+  ["#trip", "Trip"],
+  ["#now", "Fog now"],
+  ["#replay", "Replay"],
   ["#accuracy", "Accuracy"],
 ] as const;
 
@@ -57,6 +59,7 @@ export function App() {
         <div hidden={page !== "#trip"}>
           <TripPage onLink={setTripLink} />
         </div>
+        {page === "#now" && <FogNow />}
         {page === "#replay" && <Replay />}
         {page === "#accuracy" && <Accuracy />}
       </main>
@@ -68,7 +71,8 @@ export function App() {
         <p>
           Forecast by <a href="https://open-meteo.com/">Open-Meteo</a> using the UK Met Office model. Airport readings from the{" "}
           <a href="https://aviationweather.gov/">Aviation Weather Center</a> and the{" "}
-          <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Roads from{" "}
+          <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Indian weather office reports through{" "}
+          <a href="https://www.ogimet.com/">Ogimet</a>. Roads and fuel pumps from{" "}
           <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.
         </p>
       </footer>
@@ -85,7 +89,11 @@ interface Opening {
 
 function openingTrip(): Opening {
   const linked = readTripHash(location.hash);
-  return linked ? { ...withUsableTime(linked), isExample: false } : { trip: demoTrip(), isExample: true, moved: false };
+  if (linked) return { ...withUsableTime(linked), isExample: false };
+  const last = lastTrip();
+  // The heading shows the new leaving time, so there is no need to explain it for your own trip.
+  if (last) return { trip: withUsableTime(last).trip, isExample: false, moved: false };
+  return { trip: demoTrip(), isExample: true, moved: false };
 }
 
 function TripPage({ onLink }: { onLink(link: string): void }) {
@@ -153,16 +161,13 @@ function TripPage({ onLink }: { onLink(link: string): void }) {
   return (
     <>
       <div className="trip-bar">
-        <div>
-          <h1>
-            {trip.origin.name} to {trip.destination.name}
-          </h1>
-          <p>
-            {trip.via?.[0] && `Through ${trip.via[0].name}, `}
-            {trip.via?.[0] ? "leaving" : "Leaving"} {day} at {istClock(trip.departAt)}
-            {isExample && ". This is an example."}
-          </p>
-        </div>
+        <h1>
+          {trip.origin.name} to {trip.destination.name}
+        </h1>
+        <p>
+          {isExample && "Example. "}
+          {trip.via?.[0] ? `Through ${trip.via[0].name}, ${day}` : `Leaving ${day}`} at {istClock(trip.departAt)}
+        </p>
         <button className="secondary" aria-expanded={editing} aria-controls="trip-form" onClick={() => setEditing(!editing)}>
           {editing ? "Close" : isExample ? "Check your trip" : "Change trip"}
         </button>
@@ -174,6 +179,7 @@ function TripPage({ onLink }: { onLink(link: string): void }) {
           busy={busy}
           onPlan={(request) => {
             setMoved(false);
+            rememberTrip(request);
             void run(request, false);
           }}
         />
@@ -191,7 +197,7 @@ function TripPage({ onLink }: { onLink(link: string): void }) {
       {!plan && busy && (
         <div className="loading" role="status">
           <Windscreen visibilityM={60} at={trip.departAt} label="" />
-          <p>Checking airport readings and the forecast along the road…</p>
+          <p>Checking visibility readings and the forecast along the road…</p>
         </div>
       )}
       {plan && moved && (

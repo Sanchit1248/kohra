@@ -1,0 +1,26 @@
+{
+  "towns": [
+    "Patiala",
+    "Ambala",
+    "Meerut",
+    "Bareilly",
+    "Bahraich",
+    "Kanpur",
+    "Lucknow",
+    "Gorakhpur"
+  ],
+  "reports": 3309,
+  "dense": 372,
+  "without": {
+    "denseWarnedPct": 51,
+    "warningsRightPct": 74,
+    "denseLikelyPct": 17,
+    "likelyRightPct": 85
+  },
+  "with": {
+    "denseWarnedPct": 87,
+    "warningsRightPct": 67,
+    "denseLikelyPct": 46,
+    "likelyRightPct": 84
+  }
+}
